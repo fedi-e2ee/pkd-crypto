@@ -2,22 +2,22 @@
 declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Protocol\EncryptedActions;
 
-use DateTimeImmutable;
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\{
+    CryptoException,
     InputException,
     JsonException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\BurnDown,
     EncryptedProtocolMessageInterface,
+    Parser,
     ProtocolMessageInterface,
     ToStringTrait
 };
 use GuzzleHttp\Exception\GuzzleException;
-use ParagonIE\ConstantTime\Base64UrlSafe;
-use JsonSerializable;
 use Override;
 use SodiumException;
 
@@ -26,7 +26,7 @@ class EncryptedBurnDown implements EncryptedProtocolMessageInterface
     use ToStringTrait;
     private array $encrypted;
 
-    public function __construct(array $encrypted)
+    public function __construct(array $encrypted, private readonly ?string $otp = null)
     {
         $this->encrypted = $encrypted;
     }
@@ -59,35 +59,26 @@ class EncryptedBurnDown implements EncryptedProtocolMessageInterface
     }
 
     /**
+     * @throws CryptoException
      * @throws GuzzleException
      * @throws InputException
      * @throws JsonException
      * @throws NetworkException
-     * @throws SodiumException
+     * @throws NotImplementedException
      */
     #[Override]
     public function decrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): ProtocolMessageInterface
     {
-        $decrypted = [];
-        $encryptor = $keyMap->getVersion()->getAttributeEncryption();
-        foreach ($this->encrypted as $key => $value) {
-            $symKey = $keyMap->getKey($key);
-            if ($symKey) {
-                $decrypted[$key] = $encryptor->decryptAttribute(
-                    $key,
-                    Base64UrlSafe::decodeNoPadding($value),
-                    $symKey,
-                    $recentMerkleRoot
-                );
-            } else {
-                $decrypted[$key] = $value;
-            }
-        }
+        $decrypted = $keyMap->decryptFields(
+            $this->encrypted,
+            $recentMerkleRoot,
+            ['actor', 'operator', 'time']
+        );
         return new BurnDown(
             $decrypted['actor'],
             $decrypted['operator'],
-            new DateTimeImmutable($decrypted['time']),
-            $decrypted['otp'] ?? null
+            Parser::timestamp($decrypted['time']),
+            $this->otp
         );
     }
 }

@@ -8,7 +8,8 @@ use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\{
     InputException,
     JsonException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     EncryptedActions\EncryptedFireproof,
@@ -19,10 +20,7 @@ use FediE2EE\PKD\Crypto\Protocol\{
 };
 use GuzzleHttp\Exception\GuzzleException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use JsonSerializable;
 use Override;
-use Random\RandomException;
-use SodiumException;
 use function is_null;
 
 class Fireproof implements ProtocolMessageInterface
@@ -64,12 +62,13 @@ class Fireproof implements ProtocolMessageInterface
         return $this->actor;
     }
 
+    /** @return array<string, string> */
     #[Override]
     public function toArray(): array
     {
         $data = [
             'actor' => $this->actor,
-            'time' => $this->time->format(DateTimeInterface::ATOM),
+            'time' => $this->time->format('U'),
         ];
         ksort($data);
         return $data;
@@ -81,6 +80,9 @@ class Fireproof implements ProtocolMessageInterface
         return $this->toArray();
     }
 
+    /**
+     * @throws NotImplementedException
+     */
     #[Override]
     public function encrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): EncryptedProtocolMessageInterface
     {

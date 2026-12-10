@@ -16,6 +16,23 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(HPKEAdapter::class)]
 class HPKEAdapterBoundaryTest extends TestCase
 {
+    public function testClassicalKemRejectedForSealAndOpen(): void
+    {
+        $suite = Factory::dhkem_x25519sha256_hkdf_sha256_chacha20poly1305();
+        [$secret, $public] = $suite->kem->generateKeys();
+        $adapter = new HPKEAdapter($suite);
+        try {
+            $adapter->seal($public, 'test');
+            self::fail('Classical seal accepted');
+        } catch (HPKEException $e) {
+            self::assertStringContainsString('post-quantum', $e->getMessage());
+        }
+        $ciphertext = $suite->sealBase($public, 'test', $adapter->keyId($public), HPKEAdapter::DEFAULT_INFO);
+        $this->expectException(HPKEException::class);
+        $this->expectExceptionMessage('post-quantum');
+        $adapter->open($secret, $public, 'hpke:' . \ParagonIE\ConstantTime\Base64UrlSafe::encodeUnpadded($ciphertext));
+    }
+
     public static function ciphersuites(): array
     {
         return [

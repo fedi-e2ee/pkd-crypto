@@ -19,10 +19,7 @@ use FediE2EE\PKD\Crypto\Protocol\{
 };
 use GuzzleHttp\Exception\GuzzleException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use JsonSerializable;
 use Override;
-use Random\RandomException;
-use SodiumException;
 use function is_null;
 
 class AddAuxData implements ProtocolMessageInterface
@@ -99,6 +96,7 @@ class AddAuxData implements ProtocolMessageInterface
         return $this->auxId;
     }
 
+    /** @return array<string, string> */
     #[Override]
     public function toArray(): array
     {
@@ -106,7 +104,7 @@ class AddAuxData implements ProtocolMessageInterface
             'actor' => $this->actor,
             'aux-type' => $this->auxType,
             'aux-data' => $this->auxData,
-            'time' => $this->time->format(DateTimeInterface::ATOM),
+            'time' => $this->time->format('U'),
         ];
         if ($this->auxId !== null) {
             $data['aux-id'] = $this->auxId;

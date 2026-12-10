@@ -19,7 +19,6 @@ use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Random\RandomException;
 use SodiumException;
-use ValueError;
 use function abs, array_map, implode, is_null, is_numeric, preg_match, preg_match_all, preg_quote, strtolower, time;
 
 /**
@@ -45,6 +44,9 @@ final class HttpSignature
         if ($timeoutWindow < 2 || $timeoutWindow > 86400) {
             throw new HttpSignatureException('Invalid timeout window size: ' . $timeoutWindow);
         }
+        if (!preg_match('/^[a-z*][a-z0-9_.*-]*\z/', $label)) {
+            throw new HttpSignatureException('Invalid signature label');
+        }
         $this->label = $label;
         $this->timeoutWindow = $timeoutWindow;
         $this->protocolVersion = $protocolVersion;
@@ -52,6 +54,8 @@ final class HttpSignature
 
     /**
      * Sign an HTTP message (request or response), using RFC 9421.
+     *
+     * @param array<int, string> $headersToSign
      *
      * @throws CryptoException
      * @throws HttpSignatureException
@@ -88,6 +92,12 @@ final class HttpSignature
             // Default to the current time
             $created = time();
         }
+        if (
+            $this->member($message->getHeaderLine('Signature-Input')) !== null
+            || $this->member($message->getHeaderLine('Signature')) !== null
+        ) {
+            throw new HttpSignatureException('Signature label already in use');
+        }
         $signatureInput = $this->buildSignatureInput(
             $this->label,
             $headersToSign,
@@ -98,8 +108,8 @@ final class HttpSignature
         $signatureBase = $this->getSignatureBase($message, $headersToSign, $signatureInput);
         $signature = $secretKey->sign($signatureBase);
         return $message
-            ->withHeader('Signature-Input', $signatureInput)
-            ->withHeader('Signature', $this->label . '=:' . Base64::encode($signature) . ':');
+            ->withAddedHeader('Signature-Input', $signatureInput)
+            ->withAddedHeader('Signature', $this->label . '=:' . Base64::encode($signature) . ':');
     }
 
     /**
@@ -113,9 +123,40 @@ final class HttpSignature
      */
     public function verify(
         PublicKey $publicKey,
-        MessageInterface $message
+        MessageInterface $message,
+        array $requiredComponents = []
     ): bool {
-        return $this->verifyInternal($publicKey, $message);
+        return $this->verifyInternal($publicKey, $message, false, $requiredComponents);
+    }
+
+    /**
+     * @throws CryptoException
+     * @throws HttpSignatureException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws SodiumException
+     */
+    public function verifyBody(PublicKey $key, MessageInterface $message, array $requiredComponents = []): bool
+    {
+        $requiredComponents[] = 'content-digest';
+        if (!$this->verifyInternal($key, $message, false, $requiredComponents)) {
+            return false;
+        }
+        $body = $message->getBody();
+        if (!$body->isSeekable()) {
+            throw new HttpSignatureException('A seekable stream containing the complete body is required');
+        }
+        $position = $body->tell();
+        try {
+            $body->rewind();
+            $digest = hash('sha256', $body->getContents(), true);
+        } finally {
+            $body->seek($position);
+        }
+        return hash_equals(
+            'sha-256=:' . Base64::encode($digest) . ':',
+            $message->getHeaderLine('Content-Digest')
+        );
     }
 
     /**
@@ -147,7 +188,8 @@ final class HttpSignature
     protected function verifyInternal(
         PublicKey $publicKey,
         MessageInterface $message,
-        bool $throwIfInvalid = false
+        bool $throwIfInvalid = false,
+        array $requiredComponents = []
     ): bool {
         if (!$this->protocolVersion->isAlgorithmPermitted(
             $publicKey->getAlgo(),
@@ -169,9 +211,18 @@ final class HttpSignature
             }
             return false;
         }
-        $signatureInput = $message->getHeaderLine('Signature-Input');
+        $signatureInput = $this->member($message->getHeaderLine('Signature-Input'));
+        if ($signatureInput === null) {
+            if ($throwIfInvalid) {
+                throw new HttpSignatureException('Signature extraction failed');
+            }
+            return false;
+        }
         $signatureHeader = $message->getHeaderLine('Signature');
         ['coveredComponents' => $headersToSign, 'params' => $params] = $this->parseSignatureInput($signatureInput);
+        if (array_diff($requiredComponents, $headersToSign)) {
+            return false;
+        }
         if (!isset($params['alg'])) {
             if ($throwIfInvalid) {
                 throw new HttpSignatureException('No algorithm specified');
@@ -256,7 +307,11 @@ final class HttpSignature
             $signatureInput
         );
         $label = preg_quote($this->label, '/');
-        preg_match('/' . $label . '=:([^:]+):/', $signatureHeader, $matches);
+        preg_match(
+            '/^' . $label . '=:([A-Za-z0-9+\/=]+):\z/',
+            $this->member($signatureHeader) ?? '',
+            $matches
+        );
         if (!isset($matches[1])) {
             if ($throwIfInvalid) {
                 throw new HttpSignatureException(
@@ -266,7 +321,11 @@ final class HttpSignature
             return false;
         }
         $signature = Base64::decode($matches[1]);
-        return $publicKey->verify($signature, $signatureBase);
+        $valid = $publicKey->verify($signature, $signatureBase);
+        if (!$valid && $throwIfInvalid) {
+            throw new HttpSignatureException('Invalid signature');
+        }
+        return $valid;
     }
 
     /**
@@ -297,13 +356,13 @@ final class HttpSignature
             $header = strtolower($header);
             if ($header === '@method') {
                 if ($message instanceof RequestInterface) {
-                    $lines[] = "\"@method\": " . strtolower($message->getMethod());
+                    $lines[] = "\"@method\": " . $message->getMethod();
                 }
                 continue;
             }
             if ($header === '@path') {
                 if ($message instanceof RequestInterface) {
-                    $lines[] = "\"@path\": " . $message->getUri()->getPath();
+                    $lines[] = "\"@path\": " . ($message->getUri()->getPath() ?: '/');
                 }
                 continue;
             }
@@ -322,6 +381,35 @@ final class HttpSignature
         return implode("\n", $lines);
     }
 
+    /**
+     * @throws HttpSignatureException
+     */
+    private function member(string $header): ?string
+    {
+        $selected = null;
+        $seen = [];
+        $offset = 0;
+        while ($offset < strlen($header)) {
+            $matched = preg_match('/\G[ \t]*([^=, \t]+)=((?:[^",]++|"(?:[^"\\\\]++|\\\\["\\\\])*+")++)[ \t]*(,|\z)/', $header, $match, 0, $offset);
+            if (!$matched) {
+                throw new HttpSignatureException('Invalid signature header');
+            }
+            $offset += strlen($match[0]);
+            $label = $match[1];
+            if (isset($seen[$label])) {
+                throw new HttpSignatureException('Duplicate signature label');
+            }
+            if ($match[3] === ',' && $offset === strlen($header)) {
+                throw new HttpSignatureException('Invalid signature header');
+            }
+            $seen[$label] = true;
+            if ($label === $this->label) {
+                $selected = $label . '=' . rtrim($match[2], " \t");
+            }
+        }
+        return $selected;
+    }
+
     private function getSignatureParamsForBase(string $signatureInput): string
     {
         preg_match('/^[^=]+=(.*)$/', $signatureInput, $matches);
@@ -335,6 +423,8 @@ final class HttpSignature
      * @param string $keyId
      * @param int $created
      * @return string
+     *
+     * @throws HttpSignatureException
      */
     private function buildSignatureInput(
         string $label,
@@ -343,7 +433,20 @@ final class HttpSignature
         int $created,
         SigningAlgorithm $algo = SigningAlgorithm::ED25519
     ): string {
-        $covered = implode(' ', array_map(fn ($h) => '"' . strtolower($h) . '"', $headersToSign));
+        $headersToSign = array_map('strtolower', $headersToSign);
+        foreach ($headersToSign as $component) {
+            if (!preg_match('/^(?:@[a-z]+|[a-z0-9!#$%&\'*+.^_\x60|~-]+)\z/', $component)) {
+                throw new HttpSignatureException('Invalid component name');
+            }
+        }
+        if (count(array_unique($headersToSign)) !== count($headersToSign)) {
+            throw new HttpSignatureException('Duplicate covered component');
+        }
+        if (preg_match('/[^\x20-\x7e]/', $keyId)) {
+            throw new HttpSignatureException('Invalid key identifier');
+        }
+        $keyId = addcslashes($keyId, "\\\"");
+        $covered = implode(' ', array_map(fn ($h) => '"' . $h . '"', $headersToSign));
         $params = [
             'alg="' . $algo->value . '"',
             'keyid="' . $keyId . '"',
@@ -354,7 +457,7 @@ final class HttpSignature
 
     /**
      * @param string $header
-     * @return array{coveredComponents: array<string>, params: array<string, string>}
+     * @return array{coveredComponents: list<string>, params: array<string, string>}
      * @throws HttpSignatureException
      */
     private function parseSignatureInput(string $header): array
@@ -376,19 +479,33 @@ final class HttpSignature
             $coveredComponents = $componentMatches[1];
         }
 
+        $expected = implode(' ', array_map(fn ($name) => '"' . $name . '"', $coveredComponents));
+        if ($coveredComponentsStr !== $expected) {
+            throw new HttpSignatureException('Invalid covered components');
+        }
+        if (count($coveredComponents) !== count(array_unique($coveredComponents))) {
+            throw new HttpSignatureException('Duplicate covered component');
+        }
+
         $params = [];
         $matched = preg_match_all(
-            '/;([^=]+)=("([^"]+)"|([0-9]+))/',
+            '/;([a-z][a-z0-9_.*-]*)=("(?:[^"\\\\]|\\\\["\\\\])*"|[0-9]+|[a-z][a-z0-9-]*)/',
             $paramsStr,
             $paramMatches,
             PREG_SET_ORDER
         );
         if ($matched !== false) {
             foreach ($paramMatches as $match) {
+                if (isset($params[$match[1]])) {
+                    throw new HttpSignatureException('Duplicate signature parameter');
+                }
                 $params[$match[1]] = $match[2];
             }
         }
 
+        if (implode('', array_column($paramMatches, 0)) !== $paramsStr) {
+            throw new HttpSignatureException('Invalid signature parameters');
+        }
         return [
             'coveredComponents' => $coveredComponents,
             'params' => $params,

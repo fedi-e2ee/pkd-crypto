@@ -52,11 +52,11 @@ use ParagonIE\HPKE\Factory;
 use FediE2EE\PKD\Crypto\Protocol\Handler;
 
 $handler = new Handler();
-$bundle = $handler->handle($message, $secretKey, $keyMap, $reecentMerkleRoot);
+$bundle = $handler->handle($message, $secretKey, $keyMap, $recentMerkleRoot);
 
 // HPKE encryption
 $hpke = Factory::init('MLKEM768-X25519, HKDF-SHA256, ChaCha20Poly1305');
-$encrypted = $handler->hpkeEncrypt($bundle, $encapsKey, $hpke);
+$encrypted = $handler->hpkeEncrypt($bundle, $serverEncapsKey, $hpke);
 ```
 
 ### What Is This Doing Under The Hood?
@@ -89,26 +89,54 @@ $parser = new Parser();
  * @var PublicKey $publicKey           Public key used to verify the protocol message.
  */
 
-$parsed = $parser->decryptAndParse($encrypted, $decapsKey, $hpke, $publicKey);
+$parsed = $parser->decryptAndParse($encrypted, $decapsKey, $serverEncapsKey, $hpke, $publicKey);
 
 // You can now use these
 $keyMap = $parsed->getKeyMap();
 $message = $parsed->getMessage();
 ```
 
-## Sharp Edges
+## Signatures and replay
 
-This library was designed to be used for the Public Key Directory and is not a general purpose cryptography library.
-The API contains multiple sharp edges that developers need to be aware of to use safely.
+Pass the original JSON to `Parser::parse($json, $authorizedActorKey)`. For an ordinary signed record, `Bundle::fromJson($json)->toSignedMessage()` exposes the signature input bytes through `encodeForSigning()`, signature verification through `verify($key)`, and the raw SHA-256 replay identifier through `replayIdentifier()`. Checkpoints use the same API. Pass the original prefixed root string when constructing messages or encrypting attributes.
 
-### Attribute Encryption is Optional
+For TOTP requests, `ProtocolPayload::verifyTotp($json, $operatorKey)` verifies the operation-specific signature. The consumer checks the operator, authorization, OTP, and freshness. For a standalone revocation, `Parser::parse($json)` verifies the embedded token. Persist the `version` and raw `public-key` returned by `(new Revocation())->verifiedIdentity($token)` for permanent deduplication.
 
-If a field was omitted from `AttributeKeyMap`, calling `encrypt()` on any protocol action results in plaintext being
-silently transmitted. This is because attribute encryption is **optional** and only intended to enable crypto-shredding
-as part of "not making GDPR compliance logically impossible".
+## Directory entries and public proofs
 
-### HTTP Signature Verification Doesn't Distinguish Cause
+The directory appends `LogEntry::sign($recordJson, $directorySecretKey)->encode()` to its tree. `ProtocolPayload::canonicalRecord()` returns the committed JSON bytes. `LogEntry::recordHash()` hashes those bytes, including the Actor signature for ordinary records.
 
-The verify() method just returns `false` instead of throwing a specific Exception.
+After checking the endpoint schema and context, a client can verify a row against its independently authorized directory key and authenticated head.
 
-If you want an exception to be thrown if inputs are invalid before signature verification, use verifyThrow().
+```php
+use FediE2EE\PKD\Crypto\Enums\ProtocolVersion;
+use FediE2EE\PKD\Crypto\Merkle\{InclusionProof, Tree};
+use FediE2EE\PKD\Crypto\Protocol\LogEntry;
+
+$entry = LogEntry::fromEncoded($row['entry']);
+$proof = InclusionProof::fromV1Fields($row['leaf-index'], $row['inclusion-proof']);
+$size = Tree::decodeCoordinate($trustedSize);
+$root = ProtocolVersion::V1->decodeMerkleRoot($trustedRoot);
+$valid = $row['tree-size'] === $trustedSize
+    && $row['merkle-root'] === $trustedRoot
+    && $entry->verify($directoryKey, $recordJson)
+    && $proof->verifyEntry($entry->encode(), $size, $root);
+```
+
+`HistoricalRecord::fromArray($httpRow)->serializeForMerkle()` reconstructs the entry from `encrypted-message`, `dir-publickeyhash`, and `dir-signature`. Both HTTP binary fields use unpadded base64url. The direct constructor accepts the legacy database representation with a hex key hash.
+
+For continuity, construct a `ConsistencyProof` with raw path nodes and call `$proof->verifyV1($oldSize, $oldRoot, $newSize, $newRoot)` with independently authenticated integer sizes and raw roots. Use `ProtocolVersion::V1->decodeMerklePath()` for a wire-encoded path. The generic `$tree->verifyLeafHash($root, $leafHash, $size, $proof)` accepts a prehashed leaf. Use 64-bit PHP for the full range of tree coordinates. The specification currently provides history reads for reconstructing a prefix and defines no dedicated consistency-proof endpoint.
+
+## Witnesses and disclosures
+
+A witness signs its SHA-256 tree with `$witness->cosign($secretKey, $canonicalLogUrl)`. Verify the exact head with `Cosignature::verifyHead($witnessKey, $json, $logUrl, $decimalSize, $encodedRoot)`. `verifyCosignature()` returns the verified fields, including the timestamp used for freshness policy.
+
+To check a disclosure, pass the exact attribute name, proposed plaintext, original recent-root string and raw encrypted field to `Version1::verifyCommitment()` on an attribute-encryption instance. Call `decryptAttribute()` with the symmetric key for full tag and commitment verification.
+
+## Transport
+
+Create one `HttpSignature` per required label. `verify($key, $message, $requiredComponents)` checks that label's coverage. `verifyBody($key, $message, ['@status'])` additionally requires a signed `Content-Digest` containing a single SHA-256 digest and checks the complete seekable PSR-7 body. Buffer non-seekable streams before verification. Treat a false result or decoding exception as failure. When policy requires two signatures, verify both with their authorized keys.
+
+The X-Wing factory requires `paragonie/hpke` 0.7 or later. `HPKEAdapter::default()` selects X-Wing, HKDF-SHA256, ChaCha20Poly1305. Set the wrapper's `hpke-ciphersuite` from `$adapter->suite()` and `hpke-key-id` from `$adapter->encodedKeyId($encapsKey)`. Match both fields to the authenticated key advertisement before opening. The adapter uses a fresh Base context for each call.
+
+Consumers own key authorization, witness thresholds, durable heads and replay state. Inclusion proves enrollment at a particular prefix. Establishing the active Actor map requires verified state transitions through that prefix.

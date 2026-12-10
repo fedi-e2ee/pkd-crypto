@@ -22,22 +22,22 @@ class IncrementalTreeKnownAnswerTest extends TestCase
             // Trivial cases: empty
             [
                 'blake2b',
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                'pkd-mr-v1:DldRwCblQ7Loqy6wYJnaodHl30d3j3eH-qtFzfEv46g',
                 []
             ],
             [
                 'sha256',
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                'pkd-mr-v1:47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU',
                 []
             ],
             [
                 'sha384',
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                'pkd-mr-v1:OLBgp1GsljhM2TJ-sbHjaiH9txEUvgdDTAzHv2P24donTt6_529l-9Ua0vFImLlb',
                 []
             ],
             [
                 'sha512',
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                'pkd-mr-v1:z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg_SpIdNs6c5H0NE8XYXysP-DGNKHfuwvY7kxvUdBeoGlODJ6-SfaPg',
                 []
             ],
             // simple nodes

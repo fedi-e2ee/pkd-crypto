@@ -52,8 +52,6 @@ class HPKETest extends TestCase
         return [
             [Factory::xwing_hkdf_sha256_chacha20poly1305()],
             [Factory::mlkem768_hkdf_sha256_aes128gcm()],
-            [Factory::dhkem_x25519sha256_hkdf_sha256_chacha20poly1305()],
-            [Factory::dhkem_x25519sha256_hkdf_sha256_aes128gcm()],
         ];
     }
 

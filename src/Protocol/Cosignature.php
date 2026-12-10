@@ -4,22 +4,26 @@ namespace FediE2EE\PKD\Crypto\Protocol;
 
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
+    InputException,
     JsonException,
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\{
     Enums\ProtocolVersion,
     Merkle\IncrementalTree,
+    Merkle\Tree,
     PublicKey,
     SecretKey,
     UtilTrait
 };
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
 use Random\RandomException;
 use SodiumException;
-use function array_key_exists, hash_equals, is_array, is_string, json_decode, json_encode, json_last_error_msg, time;
+use function hash_equals, is_string, json_encode, json_last_error_msg, time;
 
 class Cosignature
 {
@@ -29,12 +33,19 @@ class Cosignature
 
     protected ProtocolVersion $version;
 
+    /**
+     * @throws CryptoException
+     * @throws NotImplementedException
+     */
     public function __construct(
         protected IncrementalTree $state,
         ?ProtocolVersion $version = null,
     ) {
         if (is_null($version)) {
             $version = ProtocolVersion::default();
+        }
+        if ($state->getHashAlgorithm() !== $version->getDefaultMerkleTreeHash()) {
+            throw new CryptoException('Incorrect tree hash algorithm for this protocol version');
         }
         $this->version = $version;
     }
@@ -60,7 +71,7 @@ class Cosignature
      * Cosign this Merkle Tree root.
      *
      * @param SecretKey $sk My signing key for this cosignature
-     * @param string $hostname HTTP Host of the PKD server to receive the cosignature
+     * @param string $logUrl Canonical HTTPS URL of this log
      * @return string
      *
      * @throws CryptoException
@@ -71,23 +82,17 @@ class Cosignature
      * @throws PQCryptoCompatException
      * @throws RandomException
      */
-    public function cosign(SecretKey $sk, string $hostname): string
+    public function cosign(SecretKey $sk, string $logUrl): string
     {
         self::assertKeyIsAllowed($sk, $this->version);
         $payload = [
             '!pkd-context' => self::CONTEXT,
             'current-time' => (string) (time()),
-            'hostname' => $hostname,
+            'log-url' => $logUrl,
+            'tree-size' => (string) $this->state->getSize(),
             'merkle-root' => $this->state->getEncodedRoot(),
         ];
-        $signature = $sk->sign(
-            $this->preAuthEncode([
-                '!pkd-context', $payload['!pkd-context'],
-                'current-time', $payload['current-time'],
-                'hostname', $payload['hostname'],
-                'merkle-root', $payload['merkle-root'],
-            ])
-        );
+        $signature = $sk->sign(self::signatureInput($payload));
         $payload['signature'] = Base64UrlSafe::encodeUnpadded($signature);
         $encoded = json_encode(
             $payload,
@@ -119,48 +124,72 @@ class Cosignature
             $version = ProtocolVersion::default();
         }
         self::assertKeyIsAllowed($pk, $version);
-        $payload = json_decode($json, true);
-        // Must decode
-        if (!is_array($payload)) {
-            throw new JsonException('could not decode json: ' . json_last_error_msg());
+        $payload = (array) CanonicalJson::object($json);
+        $input = self::signatureInput($payload);
+        $signature = $payload['signature'] ?? null;
+        if (!is_string($signature)) {
+            throw new CryptoException('invalid signature');
         }
-
-        // All expected aray keys must exist:
-        if (!array_key_exists('!pkd-context', $payload)) {
-            throw new CryptoException('No "!pkd-context" found in payload');
-        }
-        if (!array_key_exists('current-time', $payload)) {
-            throw new CryptoException('No timestamp provided in "current-time"');
-        }
-        if (!array_key_exists('hostname', $payload)) {
-            throw new CryptoException('No "hostname" found in payload');
-        }
-        if (!array_key_exists('merkle-root', $payload)) {
-            throw new CryptoException('No "merkle-root" found in payload');
-        }
-        if (!array_key_exists('signature', $payload)) {
-            throw new CryptoException('No "signature" found in payload');
-        }
-
-        // Validate inputs:
-        if (!hash_equals(self::CONTEXT, $payload['!pkd-context'])) {
-            throw new CryptoException('invalid "!pkd-context" value');
-        }
-
-        // Check signature
-        $verified = $pk->verify(
-            Base64UrlSafe::decodeNoPadding($payload['signature']),
-            self::preAuthEncode([
-                '!pkd-context', $payload['!pkd-context'],
-                'current-time', $payload['current-time'],
-                'hostname', $payload['hostname'],
-                'merkle-root', $payload['merkle-root'],
-            ])
-        );
-        if (!$verified) {
+        if (!$pk->verify(Base64UrlSafe::decodeNoPadding($signature), $input)) {
             throw new CryptoException('invalid signature');
         }
         return $payload;
+    }
+
+    /**
+     * @throws CryptoException
+     * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws SodiumException
+     */
+    public static function verifyHead(
+        PublicKey $key,
+        string $json,
+        string $logUrl,
+        string $size,
+        string $root
+    ): bool {
+        $head = self::verifyCosignature($key, $json);
+        return $head['log-url'] === $logUrl
+            && $head['tree-size'] === $size
+            && $head['merkle-root'] === $root;
+    }
+
+    /**
+     * @throws CryptoException
+     * @throws InputException
+     */
+    public static function signatureInput(array $payload): string
+    {
+        $pieces = [];
+        foreach (['!pkd-context', 'current-time', 'log-url', 'tree-size', 'merkle-root'] as $name) {
+            if (!is_string($payload[$name] ?? null)) {
+                throw new CryptoException('Missing or invalid cosignature field ' . $name);
+            }
+            $pieces[] = $name;
+            $pieces[] = $payload[$name];
+        }
+        $size = Tree::decodeCoordinate($payload['tree-size']);
+        $root = ProtocolVersion::V1->decodeMerkleRoot($payload['merkle-root']);
+        if ($payload['!pkd-context'] !== self::CONTEXT) {
+            throw new CryptoException('Invalid cosignature context');
+        }
+
+        $timestamp = $payload['current-time'];
+        if ((string) (int) $timestamp !== $timestamp) {
+            throw new CryptoException('Invalid cosignature timestamp');
+        }
+
+        $url = $payload['log-url'];
+        if (!str_starts_with($url, 'https://') || !filter_var($url, FILTER_VALIDATE_URL)) {
+            throw new CryptoException('Expected an HTTPS log URL');
+        }
+
+        if ($size === 0 && !hash_equals(hash('sha256', '', true), $root)) {
+            throw new CryptoException('Incorrect empty-tree root');
+        }
+        return self::preAuthEncode($pieces);
     }
 
     public function getTree(): IncrementalTree

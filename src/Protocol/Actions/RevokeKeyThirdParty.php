@@ -10,7 +10,6 @@ use FediE2EE\PKD\Crypto\Protocol\{
     ToStringTrait
 };
 use FediE2EE\PKD\Crypto\SecretKey;
-use JsonSerializable;
 use Override;
 
 class RevokeKeyThirdParty implements ProtocolMessageInterface

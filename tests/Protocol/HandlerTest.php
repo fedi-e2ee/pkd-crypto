@@ -273,17 +273,10 @@ class HandlerTest extends TestCase
         $this->assertArrayHasKey('actor', $message);
         $this->assertArrayHasKey('operator', $message);
         $this->assertArrayHasKey('time', $message);
-        // actor and operator are attribute-encrypted
-        $this->assertSame(
-            'https://example.com/users/foo',
-            $message['actor'],
-            'BurnDown must NOT be encrypted'
-        );
-        $this->assertSame(
-            'https://pkd.example.org',
-            $message['operator'],
-            'BurnDown must NOT be encrypted'
-        );
+        $opened = $bundle->toSignedMessage()->decrypt($keyMap);
+        $this->assertSame($burnDown->toArray(), $opened->toArray());
+        $this->assertNotSame($burnDown->getActor(), $message['actor']);
+        $this->assertNotSame($burnDown->getOperator(), $message['operator']);
         $this->assertSame($dummyOtp, $bundle->getOtp());
     }
 

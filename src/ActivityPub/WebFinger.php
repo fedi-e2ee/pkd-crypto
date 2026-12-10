@@ -39,6 +39,7 @@ class WebFinger
 {
     protected Client $http;
     protected Fetch $caCertFetcher;
+    /** @var array<string, string> */
     protected array $webFingerCache = [];
 
     /**
@@ -150,22 +151,24 @@ class WebFinger
             throw new NetworkException('WebFinger response missing "links" array');
         }
         foreach ($data->links as $link) {
-            if (!property_exists($link, 'rel')
-                || !property_exists($link, 'type')
-                || !property_exists($link, 'href')) {
+            if (!$link instanceof \stdClass) {
                 continue;
             }
-            if ($link->rel !== 'self') {
+            if (($link->rel ?? null) !== 'self') {
                 continue;
             }
-            if ($link->type !== 'application/activity+json') {
+            if (($link->type ?? null) !== 'application/activity+json') {
                 continue;
             }
-            if (!filter_var($link->href, FILTER_VALIDATE_URL)) {
+            $href = $link->href ?? null;
+            if (!is_string($href)) {
                 continue;
             }
-            $this->webFingerCache[$actorUsernameOrUrl] = $link->href;
-            return $link->href;
+            if (!filter_var($href, FILTER_VALIDATE_URL)) {
+                continue;
+            }
+            $this->webFingerCache[$actorUsernameOrUrl] = $href;
+            return $href;
         }
         throw new NetworkException('No canonical URL found for ' . $actorUsernameOrUrl);
     }

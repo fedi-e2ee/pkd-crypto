@@ -20,6 +20,7 @@
   },
   "require": {
     "php": "^8.2",
+    "ext-filter": "*",
     "ext-json": "*",
     "ext-mbstring": "*",
     "ext-openssl": "*",
@@ -38,7 +39,7 @@
     "phpunit/phpunit": "^8|^9|^10|^11|^12",
     "soatok/code-style": ">= 0",
     "phpstan/phpstan": "^2.1",
-    "vimeo/psalm": "^6"
+    "vimeo/psalm": "^6|^7"
   },
   "suggest": {
     "ext-pqcrypto": "Better performance and security for post-quantum cryptography"

@@ -56,14 +56,7 @@ class TreeTest extends TestCase
     {
         $tree = new Tree([], $hashAlg);
 
-        $expected = match($hashAlg) {
-            'blake2b', 'sha256', 'sha3-256' =>
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-            'sha384' =>
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-            'sha512' =>
-                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-        };
+        $expected = 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true)));
         $this->assertSame(
             $expected,
             $tree->getEncodedRoot(),
@@ -179,7 +172,7 @@ class TreeTest extends TestCase
 
         $proof = $tree2->getConsistencyProof(0);
         $this->assertInstanceOf(ConsistencyProof::class, $proof);
-        $this->assertTrue(
+        $this->assertFalse(
             $tree1->verifyConsistencyProof(0, 3, $root1, $root2, $proof)
         );
     }
@@ -192,7 +185,7 @@ class TreeTest extends TestCase
     public function testEmptyTree(string $hashAlg): void
     {
         $tree = new Tree([], $hashAlg);
-        $this->assertNull($tree->getRoot());
+        $this->assertSame(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true)), $tree->getRoot());
         $this->assertSame(0, $tree->getSize());
     }
 
@@ -488,11 +481,11 @@ class TreeTest extends TestCase
 
         // oldSize == 0 with empty proof should return true
         $proof = new ConsistencyProof([]);
-        $this->assertTrue($tree->verifyConsistencyProof(0, 3, null, $root, $proof));
+        $this->assertTrue($tree->verifyConsistencyProof(0, 3, (new Tree([], $hashAlg))->getRoot(), $root, $proof));
 
         // oldSize == 0 with non-empty proof should return false
         $proofWithData = new ConsistencyProof(['something']);
-        $this->assertFalse($tree->verifyConsistencyProof(0, 3, null, $root, $proofWithData));
+        $this->assertFalse($tree->verifyConsistencyProof(0, 3, (new Tree([], $hashAlg))->getRoot(), $root, $proofWithData));
     }
 
     /**
@@ -646,10 +639,10 @@ class TreeTest extends TestCase
     {
         $tree = new Tree(['a', 'b', 'c'], $hashAlg);
 
-        // The encoded root for an empty tree should be all zeros
+        // Hash the empty octet string.
         $emptyTree = new Tree([], $hashAlg);
         $encodedEmpty = $emptyTree->getEncodedRoot();
-        $this->assertStringContainsString('AAAA', $encodedEmpty);
+        $this->assertSame('pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true))), $encodedEmpty);
     }
 
     /**
@@ -660,7 +653,7 @@ class TreeTest extends TestCase
     public function testAddLeafUpdatesRoot(string $hashAlg): void
     {
         $tree = new Tree([], $hashAlg);
-        $this->assertNull($tree->getRoot());
+        $this->assertSame(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true)), $tree->getRoot());
 
         $tree->addLeaf('first');
         $root1 = $tree->getRoot();
@@ -995,7 +988,7 @@ class TreeTest extends TestCase
         $proof = new ConsistencyProof([]);
         $this->assertFalse($tree->verifyConsistencyProof(10, 5, $root, $root, $proof));
         $this->assertFalse($tree->verifyConsistencyProof(-1, 5, $root, $root, $proof));
-        $this->assertTrue($tree->verifyConsistencyProof(0, 5, null, $root, $proof));
+        $this->assertTrue($tree->verifyConsistencyProof(0, 5, (new Tree([], $hashAlg))->getRoot(), $root, $proof));
     }
 
     /**
@@ -1067,7 +1060,7 @@ class TreeTest extends TestCase
         );
 
         $this->assertTrue(
-            $tree->verifyConsistencyProof(0, 3, null, $root, $proof)
+            $tree->verifyConsistencyProof(0, 3, (new Tree([], $hashAlg))->getRoot(), $root, $proof)
         );
     }
 
@@ -1327,7 +1320,7 @@ class TreeTest extends TestCase
     public function testEncodedEmpty(string $hashAlg, int $length): void
     {
         $this->assertSame(
-            'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(str_repeat("\0", $length)),
+            'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true))),
             (new Tree([], $hashAlg))->getEncodedRoot()
         );
     }

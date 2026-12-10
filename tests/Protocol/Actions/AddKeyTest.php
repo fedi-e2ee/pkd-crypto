@@ -42,7 +42,7 @@ class AddKeyTest extends TestCase
         $array = $addKey->toArray();
 
         // Verify the exact time was used
-        $this->assertSame('2024-06-15T12:30:45+00:00', $array['time']);
+        $this->assertSame('1718454645', $array['time']);
     }
 
     /**
@@ -66,13 +66,13 @@ class AddKeyTest extends TestCase
         $array = $addKey->toArray();
 
         // Verify the time was converted correctly via DateTimeImmutable::createFromInterface()
-        $this->assertSame('2024-07-20T15:45:30+00:00', $array['time']);
+        $this->assertSame('1721490330', $array['time']);
 
         // Verify that modifying the original DateTime doesn't affect the AddKey
         // (proves we're using immutable internally)
         $specificTime->modify('+1 day');
         $arrayAfter = $addKey->toArray();
-        $this->assertSame('2024-07-20T15:45:30+00:00', $arrayAfter['time']);
+        $this->assertSame('1721490330', $arrayAfter['time']);
     }
 
     /**
@@ -97,7 +97,7 @@ class AddKeyTest extends TestCase
 
         $array = $addKey->toArray();
         $timeStr = $array['time'];
-        $time = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $timeStr);
+        $time = DateTimeImmutable::createFromFormat('U', $timeStr);
 
         // Verify time is between before and after
         $this->assertGreaterThanOrEqual($before->getTimestamp(), $time->getTimestamp());
@@ -131,6 +131,6 @@ class AddKeyTest extends TestCase
         // The correct code path is: DateTimeImmutable::createFromInterface($time)
         // If the mutant inverts the check, DateTime would incorrectly be assigned directly
         // (which would fail type check or cause issues)
-        $this->assertSame('2025-01-01T00:00:00+00:00', $array['time']);
+        $this->assertSame('1735689600', $array['time']);
     }
 }

@@ -2,11 +2,15 @@
 declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto;
 
-use FediE2EE\PKD\Crypto\Enums\ProtocolVersion;
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
 use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\PQCrypto\Compat;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
+use Random\RandomException;
 use SensitiveParameter;
 use SodiumException;
 use function hash_equals, is_null, strlen, substr;
@@ -29,6 +33,9 @@ class Revocation
      *
      * @throws CryptoException
      * @throws Exceptions\NotImplementedException
+     * @throws MLDSAInternalException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
     //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty
@@ -37,6 +44,7 @@ class Revocation
     {
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revocation-tokens
         //# tmp := version || REVOCATION_CONSTANT || public_key
+        self::assertKeyIsAllowed($sk);
         $tmp = self::REVOKE_VERSION . self::REVOKE_CONSTANT . $sk->getPublicKey()->getBytes();
 
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revocation-tokens
@@ -48,51 +56,34 @@ class Revocation
     }
 
     /**
-     * Decode a Revocation token into its constinuent pieces for verification.
+     * Decode a Revocation token into its constituent pieces for verification.
      *
+     * @return array{PublicKey, string, string}
      * @throws CryptoException
      */
     public function decode(string $token): array
     {
         $decoded = Base64UrlSafe::decodeNoPadding($token);
         $len = strlen($decoded);
-        // 8 + 49 + 32 + 64
-        if ($len < 153) {
-            throw new CryptoException('Token is too short');
+        if ($len !== 3789) {
+            throw new CryptoException("Invalid token length: {$len}");
         }
-        // 8 + 49 + 1312 + 2420
-        return match ($len) {
-            153 => $this->decodeEd25519($decoded),
-            3789 => $this->decodeMldsa44($decoded),
-            default => throw new CryptoException("Invalid token length: {$len}"),
-        };
+        return $this->decodeMldsa44($decoded);
     }
 
     /**
+     * @api
      * @throws CryptoException
      */
-    private function decodeEd25519(
-        #[SensitiveParameter]
-        string $decoded
-    ): array {
-        $header = substr($decoded, 0, 8);
-        if (!hash_equals($header, self::REVOKE_VERSION)) {
-            throw new CryptoException('Invalid revocation header');
-        }
-        $c = substr($decoded, 8, 49);
-        if (!hash_equals(self::REVOKE_CONSTANT, $c)) {
-            throw new CryptoException('Invalid revocation constant');
-        }
-        $pk = new PublicKey(substr($decoded, 57, 32), SigningAlgorithm::ED25519);
-        $signature = substr($decoded, 89, SODIUM_CRYPTO_SIGN_BYTES);
-        if (strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
-            throw new CryptoException('error extracting signature');
-        }
-        $signed = substr($decoded, 0, 89);
-        return [$pk, $signed, $signature];
+    public function verifiedIdentity(string $token): array
+    {
+        [$key, $signed, $signature] = $this->decode($token);
+        $key->verifyThrow($signature, $signed);
+        return ['version' => self::REVOKE_VERSION, 'public-key' => $key->getBytes()];
     }
 
     /**
+     * @return array{PublicKey, string, string}
      * @throws CryptoException
      */
     private function decodeMldsa44(
@@ -123,9 +114,10 @@ class Revocation
      * Verify a revocation token.
      *
      * @throws CryptoException
+     * @throws Exceptions\InvalidSignatureException
      * @throws Exceptions\NotImplementedException
+     * @throws MLDSAInternalException
      * @throws SodiumException
-     *
      */
     //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#revokekeythirdparty-validation-steps
     //# Validate signature for  `version || REVOCATION_CONSTANT || public_key`, using `public_key`.
@@ -134,7 +126,6 @@ class Revocation
         ?PublicKey $pk = null,
         bool $throwIfInvalid = false
     ): bool {
-        /** @var PublicKey $pkPrime */
         [$pkPrime, $tmp, $signature] = $this->decode($token);
         if (!is_null($pk)) {
             if (!hash_equals($pkPrime->toString(), $pk->toString())) {

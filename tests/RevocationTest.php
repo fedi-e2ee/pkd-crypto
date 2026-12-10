@@ -91,7 +91,7 @@ class RevocationTest extends TestCase
      * @throws RandomException
      * @throws SodiumException
      */
-    #[DataProvider('signingAlgorithmProvider')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testVerifyRevocationTokenReturnsTrueWhenValid(SigningAlgorithm $alg): void
     {
         $sk = SecretKey::generate($alg);
@@ -112,7 +112,7 @@ class RevocationTest extends TestCase
      * @throws RandomException
      * @throws SodiumException
      */
-    #[DataProvider('signingAlgorithmProvider')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testDecodeReturnsConsistentStructure(SigningAlgorithm $alg): void
     {
         $sk = SecretKey::generate($alg);

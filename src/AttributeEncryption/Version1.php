@@ -81,7 +81,7 @@ class Version1 implements AttributeVersionInterface
         $h = self::VERSION;
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
         //# Generate 32 bytes of random data, `r`.
-        $r = random_bytes(32);
+        $r = $this->getRandomData();
 
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
         //# Derive an encryption key, `Ek`, and nonce, `n`, through [`KDF`](#version-1-functions)
@@ -97,10 +97,7 @@ class Version1 implements AttributeVersionInterface
 
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
         //# Derive a commitment salt, `s`, as the [`Hash`](#version-1-functions)
-        $saltInfo = self::KDF_COMMIT_SALT . $h . $r . self::len($merkleRoot) . $merkleRoot . self::len($attributeName) . $attributeName;
-        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
-        //# truncated to 128 bits (big endian / the least significant bits).
-        $s = substr(hash('sha512', $saltInfo, true), 48, 16);
+        $s = self::salt($attributeName, $merkleRoot, $r);
 
         $Q = $this->getPlaintextCommitment($attributeName, $plaintext, $merkleRoot, $s);
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
@@ -139,6 +136,9 @@ class Version1 implements AttributeVersionInterface
         SymmetricKey $ikm,
         string $merkleRoot
     ): string {
+        if (strlen($ciphertext) < 97) {
+            throw new CryptoException('Truncated encrypted attribute');
+        }
         $h = substr($ciphertext, 0, 1);
         if (!hash_equals($h, self::VERSION)) {
             throw new CryptoException("Invalid version");
@@ -177,10 +177,7 @@ class Version1 implements AttributeVersionInterface
             throw new CryptoException('Could not decrypt using OpenSSL');
         }
 
-        $saltInfo = self::KDF_COMMIT_SALT . $h . $r . self::len($merkleRoot) . $merkleRoot . self::len($attributeName) . $attributeName;
-        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-decryption-algorithm
-        //# truncated to 128 bits (big endian / the least significant bits).
-        $s = substr(hash('sha512', $saltInfo, true), 48, 16);
+        $s = self::salt($attributeName, $merkleRoot, $r);
 
         $Q2 = $this->getPlaintextCommitment($attributeName, $p, $merkleRoot, $s);
 
@@ -189,6 +186,49 @@ class Version1 implements AttributeVersionInterface
         }
 
         return $p;
+    }
+
+    /**
+     * @throws CryptoException
+     */
+    protected function getRandomData(): string
+    {
+        try {
+            return random_bytes(32);
+        } catch (\Throwable $ex) {
+            throw new CryptoException($ex->getMessage(), (int) $ex->getCode(), $ex);
+        }
+    }
+
+    private static function salt(string $attributeName, string $merkleRoot, string $random): string
+    {
+        $info = self::KDF_COMMIT_SALT
+            . self::VERSION
+            . $random
+            . self::len($merkleRoot)
+            . $merkleRoot
+            . self::len($attributeName)
+            . $attributeName;
+        return substr(hash('sha512', $info, true), -16);
+    }
+
+    /**
+     * @throws SodiumException
+     */
+    public function verifyCommitment(
+        string $attributeName,
+        string $plaintext,
+        string $merkleRoot,
+        string $ciphertext
+    ): bool {
+        if (strlen($ciphertext) !== 97 + strlen($plaintext) || $ciphertext[0] !== self::VERSION) {
+            return false;
+        }
+        $salt = self::salt($attributeName, $merkleRoot, substr($ciphertext, 1, 32));
+        return hash_equals(
+            substr($ciphertext, 33, 32),
+            $this->getPlaintextCommitment($attributeName, $plaintext, $merkleRoot, $salt)
+        );
     }
 
     public static function len(string $str): string

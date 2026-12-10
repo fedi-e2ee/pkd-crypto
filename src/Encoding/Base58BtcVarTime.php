@@ -262,6 +262,7 @@ class Base58BtcVarTime
      */
     protected static function ord(string $chr): int
     {
+        /** @var array{1: int}|false $unpacked One unsigned byte. */
         $unpacked = unpack('C', $chr);
         if (!is_array($unpacked)) {
             return 0;
