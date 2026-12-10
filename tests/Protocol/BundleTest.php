@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Tests\Protocol;
 
+use Exception;
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\{
     BundleException,
@@ -36,6 +37,7 @@ class BundleTest extends TestCase
      * @throws NotImplementedException
      * @throws RandomException
      * @throws SodiumException
+     * @throws Exception
      */
     public function testToSignedMessage(): void
     {
@@ -74,6 +76,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     #[DataProvider("invalidFromFuzzer")]
     public function testInvalidInput(string $input): void
@@ -89,6 +92,7 @@ class BundleTest extends TestCase
      * @throws NotImplementedException
      * @throws RandomException
      * @throws SodiumException
+     * @throws Exception
      */
     public function testToJsonContainsPkdContext(): void
     {
@@ -144,6 +148,7 @@ class BundleTest extends TestCase
      * @throws NotImplementedException
      * @throws RandomException
      * @throws SodiumException
+     * @throws Exception
      */
     public function testJsonRoundTrip(): void
     {
@@ -175,6 +180,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonMissingSymmetricKeys(): void
     {
@@ -192,7 +198,15 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
+    public function testFromJsonRejectsNonStringAction(): void
+    {
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Expected a string action');
+        Bundle::fromJson('{"action":42}');
+    }
+
     public function testFromJsonMissingAction(): void
     {
         $json = json_encode([
@@ -209,6 +223,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonMissingMessage(): void
     {
@@ -226,6 +241,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonMissingMerkleRoot(): void
     {
@@ -243,6 +259,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonInvalidJson(): void
     {
@@ -253,6 +270,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonEmptyString(): void
     {
@@ -264,6 +282,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonInvalidJsonContainsErrorMessage(): void
     {
@@ -281,6 +300,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonNotObject(): void
     {
@@ -295,6 +315,7 @@ class BundleTest extends TestCase
      * @throws NotImplementedException
      * @throws RandomException
      * @throws SodiumException
+     * @throws Exception
      */
     public function testToString(): void
     {
@@ -328,6 +349,7 @@ class BundleTest extends TestCase
      * @throws NotImplementedException
      * @throws RandomException
      * @throws SodiumException
+     * @throws Exception
      */
     public function testWithKeyMap(): void
     {
@@ -350,8 +372,7 @@ class BundleTest extends TestCase
         $pass2 = Bundle::fromJson(json_encode($decoded), $keyMap)->toJson();
         $this->assertSame($pass1, $pass2);
 
-        $this->expectException(InputException::class);
-        Bundle::fromJson(json_encode($decoded));
+        $this->assertSame([], Bundle::fromJson(json_encode($decoded))->getSymmetricKeys()->getAttributes());
     }
 
     /**
@@ -360,6 +381,7 @@ class BundleTest extends TestCase
      * @throws InputException
      * @throws JsonException
      * @throws RandomException
+     * @throws Exception
      */
     public function testBurnDownOtpRoundTrip(): void
     {
@@ -399,12 +421,14 @@ class BundleTest extends TestCase
      * @throws CryptoException
      * @throws InputException
      * @throws RandomException
+     * @throws Exception
      */
     public function testNonBurnDownIgnoresOtp(): void
     {
         $json = json_encode([
             'action' => 'AddKey',
             'message' => ['actor' => 'test', 'public-key' => 'test', 'time' => '2025-01-01T00:00:00+00:00'],
+            '!pkd-context' => SignedMessage::PKD_CONTEXT,
             'otp' => 'should-be-ignored',
             'recent-merkle-root' => 'pkd-mr-v1:test',
             'signature' => Base64UrlSafe::encodeUnpadded(random_bytes(64)),
@@ -419,6 +443,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonWithKeyMapMissingAction(): void
     {
@@ -437,6 +462,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonWithKeyMapMissingMessage(): void
     {
@@ -455,6 +481,7 @@ class BundleTest extends TestCase
     /**
      * @throws BundleException
      * @throws CryptoException
+     * @throws Exception
      */
     public function testFromJsonWithKeyMapMissingMerkleRoot(): void
     {

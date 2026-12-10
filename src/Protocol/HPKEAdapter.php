@@ -10,6 +10,7 @@ use ParagonIE\HPKE\Interfaces\{
     DecapsKeyInterface,
     EncapsKeyInterface
 };
+use ParagonIE\HPKE\KEM\PostQuantumKEM;
 use SensitiveParameter;
 use function hash_equals, hash_hmac, preg_match, strlen, substr;
 
@@ -19,11 +20,21 @@ class HPKEAdapter
     public const DEFAULT_INFO = 'fedi-e2ee/public-key-directory:v1:protocol-message';
     public const KEY_ID_DOMAIN = 'fedi-e2ee/public-key-directory:v1:key-id';
 
+    /**
+     * @throws HPKEException
+     */
     public function __construct(
         private readonly HPKE  $hpke,
         public readonly string $info = self::DEFAULT_INFO,
-    ) {}
+    ) {
+        if ($info !== self::DEFAULT_INFO) {
+            throw new HPKEException('Invalid PKD HPKE info');
+        }
+    }
 
+    /**
+     * @throws HPKEException
+     */
     public static function default(): self
     {
         return new HPKEAdapter(Factory::xwing_hkdf_sha256_chacha20poly1305());
@@ -67,9 +78,14 @@ class HPKEAdapter
         if (!preg_match('#^[A-Za-z0-9-_]+\z#', $remainder)) {
             throw new HPKEException('HPKE ciphertext must be base64url encoded without padding');
         }
+        $this->requirePostQuantumKem();
+        $bytes = Base64UrlSafe::decodeNoPadding($remainder);
+        if (strlen($bytes) < $this->hpke->kem->getHeaderLength() + $this->hpke->aead->tagLength()) {
+            throw new HPKEException('Truncated HPKE ciphertext');
+        }
         return $this->hpke->openBase(
             sk: $decapsKey,
-            ciphertext: Base64UrlSafe::decodeNoPadding($remainder),
+            ciphertext: $bytes,
             aad: $this->keyId($encapsKey),
             info: $this->info,
         );
@@ -84,6 +100,7 @@ class HPKEAdapter
         EncapsKeyInterface $encapsKey,
         #[SensitiveParameter] string $plaintext,
     ): string {
+        $this->requirePostQuantumKem();
         return self::HPKE_PREFIX . Base64UrlSafe::encodeUnpadded(
             $this->hpke->sealBase(
                 pk: $encapsKey,
@@ -101,8 +118,38 @@ class HPKEAdapter
      */
     public function keyId(EncapsKeyInterface $encapsKey): string
     {
-        $hashAlgo = $this->hpke->kdf->hash->value;
-        $keyBytes = $encapsKey->bytes;
+        $hashAlgo = $this->hpke->kdf->hash->value ?? null;
+        if (!is_string($hashAlgo)) {
+            throw new HPKEException('The KDF must expose its hash algorithm for key IDs');
+        }
+        $keyBytes = $encapsKey->bytes ?? null;
+        if (!is_string($keyBytes)) {
+            throw new HPKEException('The encapsulation key must expose its encoded bytes');
+        }
         return hash_hmac($hashAlgo, self::KEY_ID_DOMAIN, $keyBytes, true);
+    }
+
+    public function encodedKeyId(EncapsKeyInterface $encapsKey): string
+    {
+        return Base64UrlSafe::encodeUnpadded($this->keyId($encapsKey));
+    }
+
+    /**
+     * @throws HPKEException
+     */
+    private function requirePostQuantumKem(): void
+    {
+        if (!$this->hpke->kem instanceof PostQuantumKEM) {
+            throw new HPKEException('PKD requires a post-quantum KEM');
+        }
+    }
+
+    /**
+     * @throws HPKEException
+     */
+    public function suite(): string
+    {
+        $this->requirePostQuantumKem();
+        return str_replace('MLKEM768-X25519,', 'X-Wing,', $this->hpke->getSuiteName());
     }
 }

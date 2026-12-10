@@ -36,7 +36,7 @@ class RevocationTest extends TestCase
      *
      * verify(revokeThirdParty(sk), pk) == true
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testRevocationTokenVerifies(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -58,7 +58,7 @@ class RevocationTest extends TestCase
      *
      * The token contains the public key, so verification should work.
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testRevocationTokenVerifiesWithoutExplicitKey(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -80,7 +80,7 @@ class RevocationTest extends TestCase
      *
      * verify(revokeThirdParty(sk1), pk2) throws exception
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testRevocationTokenFailsWithWrongKey(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -101,7 +101,7 @@ class RevocationTest extends TestCase
     /**
      * Property: Token decode extracts correct public key.
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testTokenDecodeExtractsPublicKey(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -123,26 +123,10 @@ class RevocationTest extends TestCase
         });
     }
 
-    /**
-     * Property: Token is deterministic for Ed25519.
-     *
-     * revokeThirdParty(sk) == revokeThirdParty(sk)
-     *
-     * ML-DSA-44 signatures are randomized, so this only holds for Ed25519.
-     */
-    public function testTokenDeterministicEd25519(): void
+    public function testRejectsEd25519TokenGeneration(): void
     {
-        $this->forAll(
-            Generators::choose(1, 50)
-        )->then(function (int $_counter): void {
-            $secretKey = SecretKey::generate(SigningAlgorithm::ED25519);
-
-            $revocation = new Revocation();
-            $token1 = $revocation->revokeThirdParty($secretKey);
-            $token2 = $revocation->revokeThirdParty($secretKey);
-
-            $this->assertSame($token1, $token2, 'Revocation tokens should be deterministic');
-        });
+        $this->expectException(CryptoException::class);
+        (new Revocation())->revokeThirdParty(SecretKey::generate(SigningAlgorithm::ED25519));
     }
 
     /**
@@ -174,7 +158,7 @@ class RevocationTest extends TestCase
     /**
      * Property: Different keys produce different tokens.
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testDifferentKeysDifferentTokens(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -194,7 +178,7 @@ class RevocationTest extends TestCase
     /**
      * Property: Decode rejects truncated tokens.
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testDecodeRejectsTruncatedTokens(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -228,7 +212,7 @@ class RevocationTest extends TestCase
     /**
      * Property: Decode rejects tokens with invalid header.
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testDecodeRejectsInvalidHeader(SigningAlgorithm $alg): void
     {
         $this->forAll(
@@ -254,7 +238,7 @@ class RevocationTest extends TestCase
      *
      * All tokens should have the same length (deterministic structure).
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testTokenLengthConsistent(SigningAlgorithm $alg): void
     {
         $lengths = [];
@@ -278,7 +262,7 @@ class RevocationTest extends TestCase
     /**
      * Property: Signature in token is valid Ed25519 signature.
      */
-    #[DataProvider('signingAlgorithmProviderFast')]
+    #[DataProvider('pkdAllowedSigningAlgorithmProvider')]
     public function testTokenContainsValidSignature(SigningAlgorithm $alg): void
     {
         $this->forAll(

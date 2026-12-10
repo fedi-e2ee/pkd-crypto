@@ -388,7 +388,7 @@ class SignedMessageTest extends TestCase
 
             public function toArray(): array
             {
-                return [];
+                return ['invalid' => "\xff"];
             }
 
             public function jsonSerialize(): string
@@ -402,8 +402,7 @@ class SignedMessageTest extends TestCase
             }
         };
         $sm = new SignedMessage($dummy, $recent);
-        $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Could not encode message for signing');
+        $this->expectException(\JsonException::class);
         $sm->encodeForSigning();
     }
 
@@ -429,7 +428,7 @@ class SignedMessageTest extends TestCase
         $this->assertIsString($encodedRoot);
         $this->assertNotEmpty($encodedRoot);
 
-        $this->assertGreaterThan(70, strlen($encodedRoot));
+        $this->assertSame($recent, $encodedRoot);
     }
 
     /**

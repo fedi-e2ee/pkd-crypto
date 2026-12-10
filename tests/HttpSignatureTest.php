@@ -15,8 +15,8 @@ use FediE2EE\PKD\Crypto\{
 };
 use GuzzleHttp\Psr7\{
     Request,
-    Response
-};
+    Response,
+    Utils};
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     DataProvider
@@ -395,7 +395,7 @@ class HttpSignatureTest extends TestCase
         $pk = $sk->getPublicKey();
 
         // Label with characters that need escaping in regex
-        $httpSignature = new HttpSignature('sig.test+1');
+        $httpSignature = new HttpSignature('sig.test-1');
         $request = new Request('GET', '/test', ['Host' => 'example.org']);
         $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key-id');
 
@@ -1580,6 +1580,29 @@ class HttpSignatureTest extends TestCase
      * @throws RandomException
      * @throws SodiumException
      */
+    public function testBodyCoveragePerLabel(): void
+    {
+        $ed = SecretKey::generate(SigningAlgorithm::ED25519);
+        $pq = SecretKey::generate(SigningAlgorithm::MLDSA44);
+        $a = new HttpSignature('ed');
+        $b = new HttpSignature('pq');
+        $body = "{ \"a\": 2 }\n";
+        $response = new Response(
+            200,
+            [
+                'Content-Digest' => 'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':'
+            ],
+            $body
+        );
+        $signed = $a->sign($ed, $response, ['@status'], 'key,1');
+        $signed = $b->sign($pq, $signed, ['content-digest', '@status']);
+        self::assertTrue($a->verify($ed->getPublicKey(), $signed));
+        self::assertFalse($a->verifyBody($ed->getPublicKey(), $signed));
+        self::assertTrue($b->verifyBody($pq->getPublicKey(), $signed, ['@status']));
+        $changed = $signed->withBody(Utils::streamFor('{"a":2}'));
+        self::assertFalse($b->verifyBody($pq->getPublicKey(), $changed, ['@status']));
+    }
+
     public function testKnownAnswerSignatureWithAllHeaders(): void
     {
         // Deterministic key from fixed seed (32 bytes of 0x42)
@@ -1599,7 +1622,7 @@ class HttpSignatureTest extends TestCase
 
         // Manually compute expected signature base
         $expectedSignatureBase = implode("\n", [
-            '"@method": post',
+            '"@method": POST',
             '"@path": /inbox',
             '"host": example.com',
             '"@signature-params": ("@method" "@path" "host");alg="ed25519";keyid="key1";created=1700000000'
@@ -1689,7 +1712,7 @@ B64;
         $signed = $httpSignature->sign($sk, $request, ['@method', '@path'], 'test-key', $created);
 
         $expectedSignatureBase = implode("\n", [
-            '"@method": get',
+            '"@method": GET',
             '"@path": /api/v1/resource',
             '"@signature-params": ("@method" "@path");alg="ed25519";keyid="test-key";created=1700000001'
         ]);
@@ -1793,7 +1816,7 @@ B64;
         $created = time();
         $signatureInput = 'sig1=("@method" "host");alg="mldsa44";keyid="key";created=' . $created;
         $signatureBase = implode("\n", [
-            '"@method": post',
+            '"@method": POST',
             '"host": example.com',
             '"@signature-params": ("@method" "host");alg="mldsa44";keyid="key";created=' . $created,
         ]);

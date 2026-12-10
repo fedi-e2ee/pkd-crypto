@@ -2,24 +2,23 @@
 declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Protocol\EncryptedActions;
 
-use DateTimeImmutable;
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use GuzzleHttp\Exception\GuzzleException;
 use FediE2EE\PKD\Crypto\Exceptions\{
+    CryptoException,
     InputException,
     JsonException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\MoveIdentity,
     EncryptedProtocolMessageInterface,
+    Parser,
     ProtocolMessageInterface,
     ToStringTrait
 };
-use ParagonIE\ConstantTime\Base64UrlSafe;
-use JsonSerializable;
 use Override;
-use SodiumException;
 
 class EncryptedMoveIdentity implements EncryptedProtocolMessageInterface
 {
@@ -60,34 +59,25 @@ class EncryptedMoveIdentity implements EncryptedProtocolMessageInterface
     }
 
     /**
+     * @throws CryptoException
      * @throws GuzzleException
      * @throws InputException
      * @throws JsonException
      * @throws NetworkException
-     * @throws SodiumException
+     * @throws NotImplementedException
      */
     #[Override]
     public function decrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): ProtocolMessageInterface
     {
-        $decrypted = [];
-        $encryptor = $keyMap->getVersion()->getAttributeEncryption();
-        foreach ($this->encrypted as $key => $value) {
-            $symKey = $keyMap->getKey($key);
-            if ($symKey) {
-                $decrypted[$key] = $encryptor->decryptAttribute(
-                    $key,
-                    Base64UrlSafe::decodeNoPadding($value),
-                    $symKey,
-                    $recentMerkleRoot
-                );
-            } else {
-                $decrypted[$key] = $value;
-            }
-        }
+        $decrypted = $keyMap->decryptFields(
+            $this->encrypted,
+            $recentMerkleRoot,
+            ['old-actor', 'new-actor', 'time']
+        );
         return new MoveIdentity(
             $decrypted['old-actor'],
             $decrypted['new-actor'],
-            new DateTimeImmutable($decrypted['time'])
+            Parser::timestamp($decrypted['time'])
         );
     }
 }

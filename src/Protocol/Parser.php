@@ -31,8 +31,12 @@ use FediE2EE\PKD\Crypto\{
     AttributeEncryption\AttributeKeyMap,
     Enums\ProtocolVersion,
     PublicKey,
-    UtilTrait};
+    Revocation,
+    UtilTrait
+};
+use Exception;
 use GuzzleHttp\Exception\GuzzleException;
+use JsonException as BaseJsonException;
 use ParagonIE\HPKE\{
     HPKE,
     HPKEException,
@@ -41,6 +45,11 @@ use ParagonIE\HPKE\{
     KEM\PQKEM\DecapsKey as PQDecapsKey,
     KEM\PQKEM\EncapsKey as PQEncapsKey
 };
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
+use Random\RandomException;
 use SodiumException;
 use function array_key_exists, in_array, is_null;
 
@@ -49,7 +58,7 @@ class Parser
     use UtilTrait;
 
     /** Actions with no attribute encryption (truly plaintext fields). */
-    public const PLAINTEXT_ACTIONS = ['BurnDown', 'Checkpoint', 'RevokeKeyThirdParty'];
+    public const PLAINTEXT_ACTIONS = ['Checkpoint', 'RevokeKeyThirdParty'];
 
     /**
      * Extract a message with encrypted attributes from a Bundle.
@@ -64,7 +73,7 @@ class Parser
             'AddAuxData' =>
                 new EncryptedAddAuxData($message->getMessage()),
             'BurnDown' =>
-                new EncryptedBurnDown($message->getMessage()),
+                new EncryptedBurnDown($message->getMessage(), $message->getOtp()),
             'Fireproof' =>
                 new EncryptedFireproof($message->getMessage()),
             'MoveIdentity' =>
@@ -99,40 +108,24 @@ class Parser
             $time = null;
         } else {
             $timeStr = (string) $components['time'];
-            if (ctype_digit($timeStr)) {
-                $time = new DateTimeImmutable('@' . $timeStr);
-            } else {
-                $time = new DateTimeImmutable($timeStr);
-            }
+            $time = self::timestamp($timeStr);
         }
         $action = $bundle->getAction();
-        if ($action === 'BurnDown') {
-            self::assertAllArrayKeysExist($components, 'actor', 'operator');
-        } elseif ($action === 'Checkpoint') {
-            self::assertAllArrayKeysExist(
-                $components,
-                'from-directory',
-                'from-root',
-                'from-public-key',
-                'to-directory',
-                'to-validated-root',
-            );
-        }
         return match ($action) {
             'BurnDown' =>
                 new BurnDown(
-                    $components['actor'],
-                    $components['operator'],
+                    self::stringField($components, 'actor'),
+                    self::stringField($components, 'operator'),
                     $time,
                     $bundle->getOtp(),
                 ),
             'Checkpoint' =>
                 new Checkpoint(
-                    $components['from-directory'],
-                    $components['from-root'],
-                    PublicKey::fromString($components['from-public-key']),
-                    $components['to-directory'],
-                    $components['to-validated-root'],
+                    self::stringField($components, 'from-directory'),
+                    self::stringField($components, 'from-root'),
+                    PublicKey::fromString(self::stringField($components, 'from-public-key')),
+                    self::stringField($components, 'to-directory'),
+                    self::stringField($components, 'to-validated-root'),
                     $time
                 ),
             default =>
@@ -141,6 +134,23 @@ class Parser
     }
 
     /**
+     * @throws CryptoException
+     */
+    public static function timestamp(string $value): DateTimeImmutable
+    {
+        try {
+            return new DateTimeImmutable(
+                preg_match('/^-?[0-9]+\z/', $value)
+                    ? '@' . $value
+                    : $value
+            );
+        } catch (Exception $exception) {
+            throw new CryptoException($exception->getMessage(), (int) $exception->getCode(), $exception);
+        }
+    }
+
+    /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws InputException
@@ -158,11 +168,16 @@ class Parser
      *
      * @api
      *
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws CryptoException
-     * @throws GuzzleException
      * @throws HPKEException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ParserException
+     * @throws RandomException
      * @throws SodiumException
      */
     public function decryptAndParse(
@@ -186,19 +201,20 @@ class Parser
     /**
      * Parse a JSON blob into a ParsedMessage. This verifies the signature on the Protocol Message.
      *
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
-     * @throws GuzzleException
      * @throws InputException
-     * @throws JsonException
-     * @throws NetworkException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ParserException
+     * @throws RandomException
      * @throws SodiumException
      */
     public function parse(
         string $json,
-        PublicKey $publicKey
+        ?PublicKey $publicKey = null
     ): ParsedMessage {
         $message = static::fromJson($json);
         if ($message->getAction() === 'RevokeKeyThirdParty') {
@@ -206,38 +222,31 @@ class Parser
             if (is_null($rt)) {
                 throw new ParserException('No revocation token');
             }
+            (new Revocation())->verifiedIdentity($rt);
             return new ParsedMessage(
                 new RevokeKeyThirdParty($rt),
                 new AttributeKeyMap()
             );
         }
-        if (in_array($message->getAction(), self::PLAINTEXT_ACTIONS, true)) {
-            $encrypted = $this->getUnencryptedMessage($message);
-        } else {
-            $encrypted = $this->getEncryptedMessage($message);
-        }
-        $signedMessage = new SignedMessage(
-            $encrypted,
-            $message->getRecentMerkleRoot(),
-            $message->getSignature()
-        );
-        if (!$signedMessage->verify($publicKey)) {
+        $signedMessage = $message->toSignedMessage();
+        if ($publicKey === null || !$signedMessage->verify($publicKey)) {
             throw new ParserException('Signature verification failed');
         }
-        $keyMap = $message->getSymmetricKeys();
-        return new ParsedMessage($encrypted, $keyMap);
+        return new ParsedMessage($signedMessage->getInnerMessage(), $message->getSymmetricKeys());
     }
 
     /**
      * @api
      * This parses a message without verifying the Protocol Message signature.
      *
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws GuzzleException
      * @throws InputException
      * @throws JsonException
      * @throws NetworkException
+     * @throws ParserException
      */
     public function parseUnverified(string $json): ParsedMessage
     {
@@ -267,12 +276,12 @@ class Parser
      *
      * @throws BundleException
      * @throws CryptoException
-     * @throws GuzzleException
      * @throws InputException
-     * @throws JsonException
-     * @throws NetworkException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ParserException
+     * @throws RandomException
      * @throws SodiumException
      */
     public function parseForActivityPub(
@@ -311,6 +320,7 @@ class Parser
      * Decrypt a Protocol Message using HPKE. The attributes should still be encrypted, but you
      * might have the keys stored in the "symmetric-keys" index.
      *
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws HPKEException

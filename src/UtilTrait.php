@@ -22,6 +22,14 @@ use function array_fill,
 
 trait UtilTrait
 {
+    protected static function stringField(array $fields, string $name): string
+    {
+        if (!is_string($fields[$name] ?? null)) {
+            throw new InputException("Expected a string field for $name");
+        }
+        return $fields[$name];
+    }
+
     /**
      * This method throws an InputException if any of the expected keys are absent.
      * It does not return anything.
@@ -127,7 +135,7 @@ trait UtilTrait
      * This allows multipart messages to have an injective canonical representation before passing ot a hash function
      * (or other cryptographic function).
      *
-     * @param array<int, string> $pieces
+     * @param list<string> $pieces
      * @return string
      */
     public static function preAuthEncode(array $pieces): string
@@ -172,9 +180,11 @@ trait UtilTrait
 
     /**
      * Get an array of bytes representing the input string.
+     * @return list<int>
      */
     public function stringToByteArray(string $str): array
     {
+        /** @var array<int, int>|false $values Unsigned bytes from the C* format. */
         $values = unpack('C*', $str);
         if ($values === false) {
             return [];

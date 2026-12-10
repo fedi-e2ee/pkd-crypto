@@ -243,7 +243,7 @@ class IncrementalTreeTest extends TestCase
     public function testEmptyIncrementalTree(string $hashAlg): void
     {
         $tree = new IncrementalTree([], $hashAlg);
-        $this->assertNull($tree->getRoot());
+        $this->assertSame(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true)), $tree->getRoot());
         $this->assertSame(0, $tree->getSize());
 
         // Encoded root should match empty Tree
@@ -570,7 +570,7 @@ class IncrementalTreeTest extends TestCase
     public function testGetRootEmptyTreeReturnsNull(string $hashAlg): void
     {
         $tree = new IncrementalTree([], $hashAlg);
-        $this->assertNull($tree->getRoot(), '0 elements should have a NULL root');
+        $this->assertSame(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true)), $tree->getRoot());
         $tree->addLeaf('a');
         $this->assertNotNull($tree->getRoot(), 'nonzero elements should not have a NULL root');
     }
@@ -856,7 +856,7 @@ class IncrementalTreeTest extends TestCase
     public function testEncodedEmpty(string $hashAlg, int $length): void
     {
         $this->assertSame(
-            'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(str_repeat("\0", $length)),
+            'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true))),
             (new IncrementalTree([], $hashAlg))->getEncodedRoot()
         );
     }

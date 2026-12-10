@@ -747,6 +747,8 @@ class WebFingerTest extends TestCase
                     'type' => 'application/activity+json',
                     // Missing 'href'
                 ],
+                null,
+                ['rel' => 'self', 'type' => 'application/activity+json', 'href' => []],
                 [
                     'rel' => 'self',
                     'type' => 'application/activity+json',

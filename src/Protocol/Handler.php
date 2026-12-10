@@ -12,8 +12,10 @@ use FediE2EE\PKD\Crypto\{
     ActivityPub\WebFinger,
     Enums\ProtocolVersion,
     Protocol\Actions\BurnDown,
+    Revocation,
     SecretKey,
-    UtilTrait};
+    UtilTrait
+};
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\HPKE\{
     HPKE,
@@ -68,6 +70,18 @@ class Handler
         string $recentMerkleRoot = ''
     ): Bundle {
         self::assertKeyIsAllowed($secretKey, $this->version);
+        if ($message instanceof Actions\RevokeKeyThirdParty) {
+            $token = $message->getRevocationToken();
+            (new Revocation())->verifiedIdentity($token);
+            return new Bundle(
+                $message->getAction(),
+                [],
+                '',
+                '',
+                new AttributeKeyMap(),
+                revocationToken: $token
+            );
+        }
         $otp = null;
         if ($message instanceof BurnDown) {
             $otp = $message->getOTP();
