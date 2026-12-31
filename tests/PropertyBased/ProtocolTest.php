@@ -6,6 +6,7 @@ use Eris\Generators;
 use Eris\TestTrait;
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\BundleException;
+use FediE2EE\PKD\Crypto\Protocol\Actions\AddKey;
 use FediE2EE\PKD\Crypto\Protocol\Bundle;
 use FediE2EE\PKD\Crypto\Protocol\Parser;
 use FediE2EE\PKD\Crypto\SecretKey;
@@ -51,9 +52,10 @@ class ProtocolTest extends TestCase
             $keyMap->addKey('actor', SymmetricKey::generate());
             $keyMap->addKey('public-key', SymmetricKey::generate());
 
+            $message = new AddKey('https://example.com/users/' . $_counter, $secretKey->getPublicKey());
             $bundle = new Bundle(
                 $action,
-                ['actor' => 'test-actor', 'public-key' => 'test-key'],
+                $message->encrypt($keyMap, $merkleRoot)->toArray(),
                 $merkleRoot,
                 $signature,
                 $keyMap
@@ -175,11 +177,14 @@ class ProtocolTest extends TestCase
             $secretKey = SecretKey::generate();
             $keyMap = new AttributeKeyMap();
             $keyMap->addKey('actor', SymmetricKey::generate());
+            $keyMap->addKey('public-key', SymmetricKey::generate());
 
+            $merkleRoot = 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(random_bytes(32));
+            $message = new AddKey('https://example.com/users/' . $_counter, $secretKey->getPublicKey());
             $original = new Bundle(
                 'AddKey',
-                ['actor' => 'test'],
-                'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(random_bytes(32)),
+                $message->encrypt($keyMap, $merkleRoot)->toArray(),
+                $merkleRoot,
                 $secretKey->sign('test'),
                 $keyMap
             );

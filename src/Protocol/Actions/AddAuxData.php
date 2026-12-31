@@ -8,9 +8,11 @@ use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\{
     InputException,
     JsonException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
+    ActionSchema,
     Handler,
     ToStringTrait,
     EncryptedActions\EncryptedAddAuxData,
@@ -119,11 +121,16 @@ class AddAuxData implements ProtocolMessageInterface
         return $this->toArray();
     }
 
+    /**
+     * @throws InputException
+     * @throws NotImplementedException
+     */
     #[Override]
     public function encrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): EncryptedProtocolMessageInterface
     {
         $output = [];
         $plaintext = $this->toArray();
+        ActionSchema::validateKeys($this->getAction(), $plaintext, $keyMap);
         $encryptor = $keyMap->getVersion()->getAttributeEncryption();
         foreach ($plaintext as $key => $value) {
             $symKey = $keyMap->getKey($key);

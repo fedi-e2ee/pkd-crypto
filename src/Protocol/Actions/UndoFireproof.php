@@ -12,6 +12,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
+    ActionSchema,
     EncryptedActions\EncryptedUndoFireproof,
     EncryptedProtocolMessageInterface,
     Handler,
@@ -81,6 +82,7 @@ class UndoFireproof implements ProtocolMessageInterface
     }
 
     /**
+     * @throws InputException
      * @throws NotImplementedException
      */
     #[Override]
@@ -88,6 +90,7 @@ class UndoFireproof implements ProtocolMessageInterface
     {
         $output = [];
         $plaintext = $this->toArray();
+        ActionSchema::validateKeys($this->getAction(), $plaintext, $keyMap);
         $encryptor = $keyMap->getVersion()->getAttributeEncryption();
         foreach ($plaintext as $key => $value) {
             $symKey = $keyMap->getKey($key);

@@ -61,7 +61,8 @@ $encrypted = $handler->hpkeEncrypt($bundle, $serverEncapsKey, $hpke);
 
 ### What Is This Doing Under The Hood?
 
-First, it encrypts each attribute with the symmetric key mapped to it.
+The key map must contain exactly the encrypted attributes required by the action. For `AddKey`, both
+`actor` and `public-key` are required. Call `encrypt()` before using `SignedMessage::sign()` directly.
 
 Then, it signs the bundle of attributes (some which may be encrypted).
 
@@ -97,6 +98,8 @@ $message = $parsed->getMessage();
 ```
 
 ## Signatures and replay
+
+Wire timestamps must be canonical signed 64-bit decimal strings. Only local constructors default to the current time.
 
 Pass the original JSON to `Parser::parse($json, $authorizedActorKey)`. For an ordinary signed record, `Bundle::fromJson($json)->toSignedMessage()` exposes the signature input bytes through `encodeForSigning()`, signature verification through `verify($key)`, and the raw SHA-256 replay identifier through `replayIdentifier()`. Checkpoints use the same API. Pass the original prefixed root string when constructing messages or encrypting attributes.
 
@@ -134,6 +137,9 @@ A witness signs its SHA-256 tree with `$witness->cosign($secretKey, $canonicalLo
 To check a disclosure, pass the exact attribute name, proposed plaintext, original recent-root string and raw encrypted field to `Version1::verifyCommitment()` on an attribute-encryption instance. Call `decryptAttribute()` with the symmetric key for full tag and commitment verification.
 
 ## Transport
+
+Requests support `@method`, `@path` and `@authority` (requires a URI host). Responses support `@status`.
+Signing rejects missing headers and unsupported components.
 
 Create one `HttpSignature` per required label. `verify($key, $message, $requiredComponents)` checks that label's coverage. `verifyBody($key, $message, ['@status'])` additionally requires a signed `Content-Digest` containing a single SHA-256 digest and checks the complete seekable PSR-7 body. Buffer non-seekable streams before verification. Treat a false result or decoding exception as failure. When policy requires two signatures, verify both with their authorized keys.
 

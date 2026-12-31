@@ -6,8 +6,6 @@ use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     InputException,
-    JsonException,
-    NetworkException,
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
@@ -18,29 +16,43 @@ use FediE2EE\PKD\Crypto\Protocol\{
     SignedMessage
 };
 use ParagonIE\PQCrypto\Compat;
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use FediE2EE\PKD\Crypto\{
+    PublicKey,
     SecretKey,
     SymmetricKey
 };
-use GuzzleHttp\Exception\GuzzleException;
-use JsonSerializable;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use Random\RandomException;
-use SodiumException;
+use Throwable;
 
 #[CoversClass(SignedMessage::class)]
 class SignedMessageTest extends TestCase
 {
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
+     */
+    private static function encryptedAddKey(PublicKey $pk, string $root): EncryptedProtocolMessageInterface
+    {
+        $keys = (new AttributeKeyMap())
+            ->addRandomKey('actor')
+            ->addRandomKey('public-key');
+        return (new AddKey('https://example.com/@alice', $pk))->encrypt($keys, $root);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testSignRejectsPlaintextAddKey(): void
+    {
+        $sk = SecretKey::generate();
+        $plaintext = new AddKey('https://example.com/alice', $sk->getPublicKey());
+        $this->expectException(InputException::class);
+        SignedMessage::init($plaintext, 'pkd-mr-v1:test', $sk);
+    }
+
+    /**
+     * @throws Throwable
      */
     public function testSignVerify(): void
     {
@@ -49,7 +61,7 @@ class SignedMessageTest extends TestCase
         $pk = $sk->getPublicKey();
 
         $sm = new SignedMessage(
-            new AddKey('https://example.com/@alice', $pk),
+            self::encryptedAddKey($pk, $recent),
             $recent
         );
         $signature = $sm->sign($sk);
@@ -60,11 +72,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testWithEncryption(): void
     {
@@ -76,11 +84,11 @@ class SignedMessageTest extends TestCase
             ->addKey('actor', SymmetricKey::generate())
             ->addKey('public-key', SymmetricKey::generate());
 
-        // Plaintext vs encrypted
+        // Repeated encryption of one message should yield distinct signed records.
         $plaintext = new AddKey('https://example.com/@alice', $pk);
         $encrypted = $plaintext->encrypt($map, $recent);
 
-        $sm1 = SignedMessage::init($plaintext, $recent, $sk);
+        $sm1 = SignedMessage::init($plaintext->encrypt($map, $recent), $recent, $sk);
         $sm2 = SignedMessage::init($encrypted, $recent, $sk);
         $this->assertNotSame($sm1->jsonSerialize(), $sm2->jsonSerialize());
         $this->assertNotSame($sm1->getSignature(), $sm2->getSignature());
@@ -102,11 +110,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testToArrayContainsPkdContext(): void
     {
@@ -115,7 +119,7 @@ class SignedMessageTest extends TestCase
         $pk = $sk->getPublicKey();
 
         $sm = SignedMessage::init(
-            new AddKey('https://example.com/@alice', $pk),
+            self::encryptedAddKey($pk, $recent),
             $recent,
             $sk
         );
@@ -141,11 +145,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testJsonSerializeMatchesToArray(): void
     {
@@ -154,7 +154,7 @@ class SignedMessageTest extends TestCase
         $pk = $sk->getPublicKey();
 
         $sm = SignedMessage::init(
-            new AddKey('https://example.com/@alice', $pk),
+            self::encryptedAddKey($pk, $recent),
             $recent,
             $sk
         );
@@ -163,11 +163,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testJsonOutputStructure(): void
     {
@@ -176,7 +172,7 @@ class SignedMessageTest extends TestCase
         $pk = $sk->getPublicKey();
 
         $sm = SignedMessage::init(
-            new AddKey('https://example.com/@alice', $pk),
+            self::encryptedAddKey($pk, $recent),
             $recent,
             $sk
         );
@@ -200,11 +196,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetSignatureThrowsWhenUnsigned(): void
     {
@@ -223,11 +215,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testVerifyThrowsWhenUnsigned(): void
     {
@@ -246,11 +234,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testVerifyWithExplicitSignature(): void
     {
@@ -258,7 +242,7 @@ class SignedMessageTest extends TestCase
         $sk = SecretKey::generate();
         $pk = $sk->getPublicKey();
 
-        $addKey = new AddKey('https://example.com/@alice', $pk);
+        $addKey = self::encryptedAddKey($pk, $recent);
         $sm = new SignedMessage(
             $addKey,
             $recent
@@ -276,11 +260,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetInnerMessage(): void
     {
@@ -295,11 +275,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testEncryptThrowsWhenAlreadyEncrypted(): void
     {
@@ -321,11 +297,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testDecryptThrowsWhenNotEncrypted(): void
     {
@@ -346,11 +318,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testEncodeForSigningContainsPkdContext(): void
     {
@@ -369,10 +337,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testEncodeForSigningInvalidChars(): void
     {
@@ -407,11 +372,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testGetRecentMerkleRootIsPublic(): void
     {
@@ -432,11 +393,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testVerifyStoresExplicitSignatureOnSuccess(): void
     {
@@ -444,7 +401,7 @@ class SignedMessageTest extends TestCase
         $sk = SecretKey::generate();
         $pk = $sk->getPublicKey();
 
-        $addKey = new AddKey('https://example.com/@alice', $pk);
+        $addKey = self::encryptedAddKey($pk, $recent);
         // Sign one message to obtain a valid signature
         $sm1 = SignedMessage::init(
             $addKey,
@@ -476,14 +433,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws InputException
-     * @throws JsonException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testVerifyDoesNotMutateOnFailure(): void
     {
@@ -493,8 +443,9 @@ class SignedMessageTest extends TestCase
         $pk2 = $sk2->getPublicKey();
 
         // Sign with sk1
+        $addKey = self::encryptedAddKey($pk2, $recent);
         $sm = SignedMessage::init(
-            new AddKey('https://example.com/@alice', $pk2),
+            $addKey,
             $recent,
             $sk1
         );
@@ -502,7 +453,7 @@ class SignedMessageTest extends TestCase
 
         // Create unsigned message, try to verify with wrong key
         $sm2 = new SignedMessage(
-            new AddKey('https://example.com/@alice', $pk2),
+            $addKey,
             $recent
         );
 
@@ -518,16 +469,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws InputException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testSignRejectsDisallowedAlgorithm(): void
     {
@@ -546,16 +488,7 @@ class SignedMessageTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws InputException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testVerifyRejectsDisallowedAlgorithm(): void
     {
@@ -564,7 +497,7 @@ class SignedMessageTest extends TestCase
         $ed = SecretKey::generate(SigningAlgorithm::ED25519);
 
         $sm = SignedMessage::init(
-            new AddKey('https://example.com/@alice', $mldsa->getPublicKey()),
+            self::encryptedAddKey($mldsa->getPublicKey(), $recent),
             $recent,
             $mldsa
         );

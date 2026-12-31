@@ -12,7 +12,6 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     ParserException
 };
 use FediE2EE\PKD\Crypto\Protocol\Actions\{
-    BurnDown,
     Checkpoint,
     RevokeKeyThirdParty
 };
@@ -34,7 +33,6 @@ use FediE2EE\PKD\Crypto\{
     Revocation,
     UtilTrait
 };
-use Exception;
 use GuzzleHttp\Exception\GuzzleException;
 use JsonException as BaseJsonException;
 use ParagonIE\HPKE\{
@@ -51,7 +49,7 @@ use ParagonIE\PQCrypto\Exception\{
 };
 use Random\RandomException;
 use SodiumException;
-use function array_key_exists, in_array, is_null;
+use function in_array, is_null, preg_match;
 
 class Parser
 {
@@ -67,6 +65,7 @@ class Parser
      */
     public function getEncryptedMessage(Bundle $message): EncryptedProtocolMessageInterface
     {
+        $message->validateAttributes();
         return match ($message->getAction()) {
             'AddKey' =>
                 new EncryptedAddKey($message->getMessage()),
@@ -90,8 +89,7 @@ class Parser
     }
 
     /**
-     * Extract an unencrypted message from the Bundle. If the bundle is encrypted, this automatically
-     * decrypts the protocol message's attributes for you.
+     * Extract a plaintext action from the Bundle.
      *
      * @throws CryptoException
      * @throws GuzzleException
@@ -102,23 +100,9 @@ class Parser
     public function getUnencryptedMessage(Bundle $bundle): ProtocolMessageInterface
     {
         $components = $bundle->getMessage();
-        if (!array_key_exists('time', $components)) {
-            $time = null;
-        } elseif (is_null($components['time'])) {
-            $time = null;
-        } else {
-            $timeStr = (string) $components['time'];
-            $time = self::timestamp($timeStr);
-        }
         $action = $bundle->getAction();
+        ActionSchema::validateKeys($action, $components, $bundle->getSymmetricKeys());
         return match ($action) {
-            'BurnDown' =>
-                new BurnDown(
-                    self::stringField($components, 'actor'),
-                    self::stringField($components, 'operator'),
-                    $time,
-                    $bundle->getOtp(),
-                ),
             'Checkpoint' =>
                 new Checkpoint(
                     self::stringField($components, 'from-directory'),
@@ -126,7 +110,7 @@ class Parser
                     PublicKey::fromString(self::stringField($components, 'from-public-key')),
                     self::stringField($components, 'to-directory'),
                     self::stringField($components, 'to-validated-root'),
-                    $time
+                    self::timestamp(self::stringField($components, 'time'))
                 ),
             default =>
                 throw new CryptoException('Unknown action: ' . $bundle->getAction()),
@@ -138,15 +122,14 @@ class Parser
      */
     public static function timestamp(string $value): DateTimeImmutable
     {
-        try {
-            return new DateTimeImmutable(
-                preg_match('/^-?[0-9]+\z/', $value)
-                    ? '@' . $value
-                    : $value
-            );
-        } catch (Exception $exception) {
-            throw new CryptoException($exception->getMessage(), (int) $exception->getCode(), $exception);
+        if (!preg_match('/\A(?:0|-?[1-9][0-9]{0,18})\z/', $value)) {
+            throw new InputException('Invalid timestamp');
         }
+        $time = DateTimeImmutable::createFromFormat('U', $value);
+        if ($time === false || $time->format('U') !== $value) {
+            throw new InputException('Timestamp outside the signed 64-bit range');
+        }
+        return $time;
     }
 
     /**
@@ -160,7 +143,9 @@ class Parser
         ?AttributeKeyMap $symmetricKeys = null,
         ?ProtocolVersion $version = null
     ): Bundle {
-        return Bundle::fromJson($json, $symmetricKeys, $version);
+        $bundle = Bundle::fromJson($json, $symmetricKeys, $version);
+        ActionSchema::validateKeys($bundle->getAction(), $bundle->getMessage(), $bundle->getSymmetricKeys());
+        return $bundle;
     }
 
     /**

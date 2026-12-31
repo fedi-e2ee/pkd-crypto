@@ -12,6 +12,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
 };
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Protocol\{
+    ActionSchema,
     EncryptedActions\EncryptedAddKey,
     EncryptedProtocolMessageInterface,
     Handler,
@@ -99,6 +100,7 @@ class AddKey implements ProtocolMessageInterface
     }
 
     /**
+     * @throws InputException
      * @throws NotImplementedException
      */
     #[Override]
@@ -106,6 +108,7 @@ class AddKey implements ProtocolMessageInterface
     {
         $output = [];
         $plaintext = $this->toArray();
+        ActionSchema::validateKeys($this->getAction(), $plaintext, $keyMap);
         $encryptor = $keyMap->getVersion()->getAttributeEncryption();
         foreach ($plaintext as $key => $value) {
             $symKey = $keyMap->getKey($key);

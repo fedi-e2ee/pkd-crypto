@@ -23,9 +23,9 @@ class HPKEAdapterBoundaryTest extends TestCase
         $adapter = new HPKEAdapter($suite);
         try {
             $adapter->seal($public, 'test');
-            self::fail('Classical seal accepted');
+            $this->fail('Classical seal accepted');
         } catch (HPKEException $e) {
-            self::assertStringContainsString('post-quantum', $e->getMessage());
+            $this->assertStringContainsString('post-quantum', $e->getMessage());
         }
         $ciphertext = $suite->sealBase($public, 'test', $adapter->keyId($public), HPKEAdapter::DEFAULT_INFO);
         $this->expectException(HPKEException::class);

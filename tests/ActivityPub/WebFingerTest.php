@@ -132,9 +132,46 @@ class WebFingerTest extends TestCase
     {
         return [
             ['https://user@exmaple.com'],
+            ['https://user:pass@example.com/'],
             ['https://example.com/users/http://example.net/users/alice'],
             ['userhttps://foo.com@example.com@example.net']
         ];
+    }
+
+    /**
+     * @throws CertaintyException
+     * @throws GuzzleException
+     * @throws InputException
+     * @throws JsonException
+     * @throws NetworkException
+     * @throws SodiumException
+     */
+    public function testRootActorUrlsPreserveOpaqueSuffix(): void
+    {
+        $webFinger = $this->createWebFingerWithMock(new MockHandler());
+        foreach (['http', 'https'] as $scheme) {
+            foreach (['', '/', ':443/', '/Case/%2f/', '?id=a%2Fb'] as $suffix) {
+                $this->assertSame(
+                    'https://example.com' . $suffix,
+                    $webFinger->canonicalize($scheme . '://example.com' . $suffix)
+                );
+            }
+        }
+    }
+
+    /**
+     * @throws CertaintyException
+     * @throws GuzzleException
+     * @throws InputException
+     * @throws JsonException
+     * @throws NetworkException
+     * @throws SodiumException
+     */
+    public function testMalformedRootActorIsNotResolvedAsAHandle(): void
+    {
+        $webFinger = $this->createWebFingerWithMock(new MockHandler());
+        $this->expectException(NetworkException::class);
+        $webFinger->canonicalize('https://bad host/');
     }
 
     /**
@@ -894,12 +931,12 @@ class WebFingerTest extends TestCase
      * @throws NetworkException
      * @throws SodiumException
      */
-    public function testUsernameWithProtocolSeparatorThrows(): void
+    public function testActorUrlWithUserInfoThrows(): void
     {
         $webFinger = $this->createWebFingerWithMock(new MockHandler());
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessage('Parse error: username contains ://');
+        $this->expectExceptionMessage('Actor URL must not contain user information');
         $webFinger->canonicalize('https://user@example.com');
     }
 

@@ -12,6 +12,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
+    ActionSchema,
     EncryptedActions\EncryptedBurnDown,
     EncryptedProtocolMessageInterface,
     Handler,
@@ -113,6 +114,7 @@ class BurnDown implements ProtocolMessageInterface
     public function encrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): EncryptedProtocolMessageInterface
     {
         $fields = $this->toArray();
+        ActionSchema::validateKeys($this->getAction(), $fields, $keyMap);
         $encryptor = $keyMap->getVersion()->getAttributeEncryption();
         foreach (['actor', 'operator'] as $name) {
             $key = $keyMap->getKey($name)

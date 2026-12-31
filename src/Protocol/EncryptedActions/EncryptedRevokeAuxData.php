@@ -11,6 +11,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
+    ActionSchema,
     Actions\RevokeAuxData,
     EncryptedProtocolMessageInterface,
     Parser,
@@ -55,7 +56,8 @@ class EncryptedRevokeAuxData implements EncryptedProtocolMessageInterface
     #[Override]
     public function encrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): EncryptedProtocolMessageInterface
     {
-        // Already encrypted
+        ActionSchema::validateKeys($this->getAction(), $this->encrypted, $keyMap);
+        ActionSchema::validateWire($this->getAction(), $this->encrypted);
         return $this;
     }
 
@@ -70,6 +72,7 @@ class EncryptedRevokeAuxData implements EncryptedProtocolMessageInterface
     #[Override]
     public function decrypt(AttributeKeyMap $keyMap, string $recentMerkleRoot): ProtocolMessageInterface
     {
+        ActionSchema::validateKeys($this->getAction(), $this->encrypted, $keyMap);
         $decrypted = $keyMap->decryptFields(
             $this->encrypted,
             $recentMerkleRoot,

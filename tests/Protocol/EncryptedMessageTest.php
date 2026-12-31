@@ -51,7 +51,7 @@ class EncryptedMessageTest extends TestCase
         $symKey = SymmetricKey::generate();
 
         $keyMap = new AttributeKeyMap();
-        $keyMap->addKey('actor', $symKey);
+        $keyMap->addKey('actor', $symKey)->addRandomKey('public-key');
 
         $addKey = new AddKey('https://example.com/@alice', $pk);
         $encrypted = $addKey->encrypt($keyMap, $recent);

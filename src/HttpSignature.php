@@ -264,48 +264,14 @@ final class HttpSignature
             return false;
         }
 
-        // Validate all covered components are present
-        foreach ($headersToSign as $component) {
-            $lower = strtolower($component);
-            if ($lower === '@method' || $lower === '@path') {
-                if (!$message instanceof RequestInterface) {
-                    if ($throwIfInvalid) {
-                        throw new HttpSignatureException(
-                            'Covered component "' . $lower
-                            . '" requires a request message'
-                        );
-                    }
-                    return false;
-                }
-                continue;
+        try {
+            $signatureBase = $this->getSignatureBase($message, $headersToSign, $signatureInput);
+        } catch (HttpSignatureException $e) {
+            if ($throwIfInvalid) {
+                throw $e;
             }
-            if ($lower === '@status') {
-                if (!$message instanceof ResponseInterface) {
-                    if ($throwIfInvalid) {
-                        throw new HttpSignatureException(
-                            'Covered component "@status" requires a response message'
-                        );
-                    }
-                    return false;
-                }
-                continue;
-            }
-            if (!$message->hasHeader($lower)) {
-                if ($throwIfInvalid) {
-                    throw new HttpSignatureException(
-                        'Covered component header missing: '
-                        . $lower
-                    );
-                }
-                return false;
-            }
+            return false;
         }
-
-        $signatureBase = $this->getSignatureBase(
-            $message,
-            $headersToSign,
-            $signatureInput
-        );
         $label = preg_quote($this->label, '/');
         preg_match(
             '/^' . $label . '=:([A-Za-z0-9+\/=]+):\z/',
@@ -345,6 +311,7 @@ final class HttpSignature
      * @param array<int, string> $headersToSign
      * @param string $signatureInput
      * @return string
+     * @throws HttpSignatureException
      */
     private function getSignatureBase(
         MessageInterface $message,
@@ -354,31 +321,51 @@ final class HttpSignature
         $lines = [];
         foreach ($headersToSign as $header) {
             $header = strtolower($header);
-            if ($header === '@method') {
-                if ($message instanceof RequestInterface) {
-                    $lines[] = "\"@method\": " . $message->getMethod();
-                }
-                continue;
-            }
-            if ($header === '@path') {
-                if ($message instanceof RequestInterface) {
-                    $lines[] = "\"@path\": " . ($message->getUri()->getPath() ?: '/');
-                }
-                continue;
-            }
-            if ($header === '@status') {
-                if ($message instanceof ResponseInterface) {
-                    $lines[] = "\"@status\": " . $message->getStatusCode();
-                }
-                continue;
-            }
-            if ($message->hasHeader($header)) {
-                $lines[] = "\"$header\": " . $message->getHeaderLine($header);
-            }
+            $lines[] = '"' . $header . '": ' . self::componentValue($message, $header);
         }
         $lines[] = '"@signature-params": ' . $this->getSignatureParamsForBase($signatureInput);
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * @throws HttpSignatureException
+     */
+    private static function componentValue(MessageInterface $message, string $name): string
+    {
+        if ($name === '@status') {
+            if (!$message instanceof ResponseInterface) {
+                throw new HttpSignatureException('Covered component "@status" requires a response message');
+            }
+            return (string) $message->getStatusCode();
+        }
+        if (in_array($name, ['@method', '@path', '@authority'], true)) {
+            if (!$message instanceof RequestInterface) {
+                throw new HttpSignatureException('Covered component "' . $name . '" requires a request message');
+            }
+            if ($name === '@method') {
+                return $message->getMethod();
+            }
+            $uri = $message->getUri();
+            if ($name === '@path') {
+                $path = $uri->getPath();
+                return $path === '' ? '/' : $path;
+            }
+            // RFC 9421 section 2.2.3. PSR-7 omits the scheme's default port.
+            $host = $uri->getHost();
+            if ($host === '') {
+                throw new HttpSignatureException('Covered component "@authority" requires a URI host');
+            }
+            $port = $uri->getPort();
+            return strtolower($host) . ($port === null ? '' : ':' . $port);
+        }
+        if (str_starts_with($name, '@') || $name === 'signature' || $name === 'signature-input') {
+            throw new HttpSignatureException('Unsupported covered component: ' . $name);
+        }
+        if (!$message->hasHeader($name)) {
+            throw new HttpSignatureException('Covered component header missing: ' . $name);
+        }
+        return $message->getHeaderLine($name);
     }
 
     /**

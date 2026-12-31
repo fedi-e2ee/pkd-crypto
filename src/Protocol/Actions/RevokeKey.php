@@ -12,6 +12,7 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     NotImplementedException
 };
 use FediE2EE\PKD\Crypto\Protocol\{
+    ActionSchema,
     EncryptedActions\EncryptedRevokeKey,
     EncryptedProtocolMessageInterface,
     Handler,
@@ -99,6 +100,7 @@ class RevokeKey implements ProtocolMessageInterface
     }
 
     /**
+     * @throws InputException
      * @throws NotImplementedException
      */
     #[Override]
@@ -106,6 +108,7 @@ class RevokeKey implements ProtocolMessageInterface
     {
         $output = [];
         $plaintext = $this->toArray();
+        ActionSchema::validateKeys($this->getAction(), $plaintext, $keyMap);
         $encryptor = $keyMap->getVersion()->getAttributeEncryption();
         foreach ($plaintext as $key => $value) {
             $symKey = $keyMap->getKey($key);

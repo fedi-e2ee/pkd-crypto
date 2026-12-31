@@ -66,7 +66,7 @@ class EncryptedActionsCoverageTest extends TestCase
     {
         $pk = SecretKey::generate()->getPublicKey();
         $sym = SymmetricKey::generate();
-        $keyMap = (new AttributeKeyMap())->addKey('actor', $sym);
+        $keyMap = (new AttributeKeyMap())->addKey('actor', $sym)->addRandomKey('public-key');
 
         // Two actors of identical string length
         $actor1 = 'https://example.com/users/alice';
@@ -361,8 +361,7 @@ class EncryptedActionsCoverageTest extends TestCase
     }
 
     /**
-     * Fields without keys in the AttributeKeyMap remain
-     * in plaintext.
+     * AddKey requires both the actor and public-key attributes to be encrypted.
      *
      * @throws CryptoException
      * @throws GuzzleException
@@ -373,11 +372,10 @@ class EncryptedActionsCoverageTest extends TestCase
      * @throws RandomException
      * @throws SodiumException
      */
-    public function testPartialEncryption(): void
+    public function testPartialEncryptionIsRejected(): void
     {
         $pk = SecretKey::generate()->getPublicKey();
 
-        // Only encrypt 'actor', leave 'public-key' and 'time' in plaintext
         $keyMap = (new AttributeKeyMap())
             ->addRandomKey('actor');
 
@@ -386,20 +384,9 @@ class EncryptedActionsCoverageTest extends TestCase
             $pk
         );
         $recentMerkleRoot = (new Tree())->getEncodedRoot();
-        $encrypted = $addKey->encrypt($keyMap, $recentMerkleRoot);
-        $arr = $encrypted->toArray();
-
-        // 'public-key' should be the same as original plaintext
-        $this->assertSame(
-            $pk->toString(),
-            $arr['public-key']
-        );
-
-        // 'actor' should be encrypted (different from plaintext)
-        $this->assertNotSame(
-            'https://example.com/users/alice',
-            $arr['actor']
-        );
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Missing AddKey attribute key public-key');
+        $addKey->encrypt($keyMap, $recentMerkleRoot);
     }
 
     public function testEncryptedAddKeyToArraySortsKeys(): void

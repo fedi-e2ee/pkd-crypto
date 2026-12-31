@@ -25,12 +25,13 @@ use ParagonIE\PQCrypto\Exception\{
 };
 use Random\RandomException;
 use SodiumException;
-use function in_array, is_null, is_string;
+use function array_key_exists, in_array, is_null, is_string;
 
 class Bundle
 {
     use UtilTrait;
     private readonly ProtocolVersion $version;
+    private bool $keysOmitted = false;
 
     /**
      * @throws BundleException
@@ -77,6 +78,9 @@ class Bundle
         }
 
         if ($action === 'RevokeKeyThirdParty') {
+            if (array_key_exists('symmetric-keys', $data) || ($symmetricKeys !== null && !$symmetricKeys->isEmpty())) {
+                throw new InputException('RevokeKeyThirdParty cannot include symmetric keys');
+            }
             return new self(
                 action: $action,
                 message: [],
@@ -99,18 +103,23 @@ class Bundle
         if ($action !== 'Checkpoint' || isset($data['recent-merkle-root'])) {
             $root = self::stringField($data, 'recent-merkle-root');
         }
-        if (is_null($symmetricKeys)) {
-            $keys = $data['symmetric-keys'] ?? [];
-            if (!$keys instanceof \stdClass && $keys !== []) {
+        $message = (array) $data['message'];
+        if (array_key_exists('symmetric-keys', $data)) {
+            $keys = $data['symmetric-keys'];
+            if (!$keys instanceof \stdClass) {
                 throw new BundleException('symmetric-keys must be an object');
             }
-            $symmetricKeys = new AttributeKeyMap();
+            $embeddedKeys = new AttributeKeyMap();
             foreach ((array) $keys as $attribute => $key) {
                 if (!is_string($key)) {
                     throw new BundleException('Each symmetric-key must be a string');
                 }
-                $symmetricKeys->addKey((string) $attribute, new SymmetricKey(Base64UrlSafe::decodeNoPadding($key)));
+                $embeddedKeys->addKey((string) $attribute, new SymmetricKey(Base64UrlSafe::decodeNoPadding($key)));
             }
+            if ($symmetricKeys !== null && ActionSchema::supports($action)) {
+                ActionSchema::validateKeys($action, $message, $embeddedKeys);
+            }
+            $symmetricKeys ??= $embeddedKeys;
         }
 
         // BurnDown has otp at the top level (not in the message map).
@@ -119,15 +128,35 @@ class Bundle
             $otp = self::stringField($data, 'otp');
         }
 
-        return new self(
+        $bundle = new self(
             $action,
-            (array) $data['message'],
+            $message,
             $root,
             Base64UrlSafe::decodeNoPadding(self::stringField($data, 'signature')),
-            $symmetricKeys,
+            $symmetricKeys ?? new AttributeKeyMap(),
             otp: $otp,
             version: $version,
         );
+        $bundle->keysOmitted = $symmetricKeys === null;
+        if (ActionSchema::supports($action)) {
+            $bundle->validateAttributes();
+        }
+        return $bundle;
+    }
+
+    /**
+     * @internal
+     *
+     * @throws CryptoException
+     * @throws InputException
+     */
+    public function validateAttributes(): void
+    {
+        // Committed records omit the map. An explicit map must always be complete.
+        if (!$this->keysOmitted || !$this->symmetricKeys->isEmpty()) {
+            ActionSchema::validateKeys($this->action, $this->message, $this->symmetricKeys);
+        }
+        ActionSchema::validateWire($this->action, $this->message);
     }
 
     /**
@@ -166,6 +195,9 @@ class Bundle
         ];
         if ($this->action === 'Checkpoint') {
             unset($data['recent-merkle-root']);
+        }
+        if ($this->keysOmitted && !$symmetricKeys) {
+            unset($data['symmetric-keys']);
         }
         if ($this->otp !== null) {
             $data['otp'] = $this->otp;

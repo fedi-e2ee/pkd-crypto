@@ -13,8 +13,10 @@ use FediE2EE\PKD\Crypto\Exceptions\{
 };
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddKey,
+    Actions\BurnDown,
     Bundle,
     Handler,
+    Parser,
     SignedMessage
 };
 use FediE2EE\PKD\Crypto\SecretKey;
@@ -47,6 +49,8 @@ class BundleTest extends TestCase
 
         $addKey = new AddKey('https://example.com/@alice', $pk);
         $this->assertIsString($addKey->toString());
+        $keyMap = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('public-key');
+        $addKey = $addKey->encrypt($keyMap, $recent);
         $signed = new SignedMessage($addKey, $recent);
         $signature = $signed->sign($sk);
 
@@ -55,7 +59,7 @@ class BundleTest extends TestCase
             $addKey->jsonSerialize(),
             $recent,
             Base64UrlSafe::decodeNoPadding($signature),
-            new AttributeKeyMap()
+            $keyMap
         );
 
         $signedFromBundle = $bundle->toSignedMessage();
@@ -101,6 +105,8 @@ class BundleTest extends TestCase
         $recent = 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(random_bytes(32));
 
         $addKey = new AddKey('https://example.com/@alice', $pk);
+        $keyMap = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('public-key');
+        $addKey = $addKey->encrypt($keyMap, $recent);
         $signed = new SignedMessage($addKey, $recent);
         $signature = $signed->sign($sk);
 
@@ -109,7 +115,7 @@ class BundleTest extends TestCase
             $addKey->jsonSerialize(),
             $recent,
             Base64UrlSafe::decodeNoPadding($signature),
-            new AttributeKeyMap()
+            $keyMap
         );
 
         $json = $bundle->toJson();
@@ -157,6 +163,8 @@ class BundleTest extends TestCase
         $recent = 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(random_bytes(32));
 
         $addKey = new AddKey('https://example.com/@alice', $pk);
+        $keyMap = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('public-key');
+        $addKey = $addKey->encrypt($keyMap, $recent);
         $signed = new SignedMessage($addKey, $recent);
         $signature = $signed->sign($sk);
 
@@ -165,7 +173,7 @@ class BundleTest extends TestCase
             $addKey->jsonSerialize(),
             $recent,
             Base64UrlSafe::decodeNoPadding($signature),
-            new AttributeKeyMap()
+            $keyMap
         );
 
         // Round-trip through JSON
@@ -324,6 +332,8 @@ class BundleTest extends TestCase
         $recent = 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(random_bytes(32));
 
         $addKey = new AddKey('https://example.com/@alice', $pk);
+        $keyMap = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('public-key');
+        $addKey = $addKey->encrypt($keyMap, $recent);
         $signed = new SignedMessage($addKey, $recent);
         $signature = $signed->sign($sk);
 
@@ -332,7 +342,7 @@ class BundleTest extends TestCase
             $addKey->jsonSerialize(),
             $recent,
             Base64UrlSafe::decodeNoPadding($signature),
-            new AttributeKeyMap()
+            $keyMap
         );
 
         // toString and __toString should return the same as toJson
@@ -372,7 +382,14 @@ class BundleTest extends TestCase
         $pass2 = Bundle::fromJson(json_encode($decoded), $keyMap)->toJson();
         $this->assertSame($pass1, $pass2);
 
-        $this->assertSame([], Bundle::fromJson(json_encode($decoded))->getSymmetricKeys()->getAttributes());
+        $record = json_encode($decoded, JSON_THROW_ON_ERROR);
+        $historical = Bundle::fromJson($record);
+        $this->assertTrue($historical->getSymmetricKeys()->isEmpty());
+        $this->assertTrue($historical->toSignedMessage()->verify($pk));
+        $this->assertArrayNotHasKey('symmetric-keys', json_decode($historical->toJson(), true));
+
+        $this->expectException(InputException::class);
+        (new Parser())->parse($record, $pk);
     }
 
     /**
@@ -386,21 +403,10 @@ class BundleTest extends TestCase
     public function testBurnDownOtpRoundTrip(): void
     {
         $otp = Base64UrlSafe::encodeUnpadded(random_bytes(16));
-        $json = json_encode([
-            '!pkd-context' => 'https://github.com/fedi-e2ee/public-key-directory/v1',
-            'action' => 'BurnDown',
-            'message' => [
-                'actor' => 'test-actor',
-                'operator' => 'test-operator',
-                'time' => '2025-01-01T00:00:00+00:00',
-            ],
-            'otp' => $otp,
-            'recent-merkle-root' => 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(random_bytes(32)),
-            'signature' => Base64UrlSafe::encodeUnpadded(random_bytes(64)),
-            'symmetric-keys' => [],
-        ]);
-
-        $bundle = Bundle::fromJson($json);
+        $keys = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('operator');
+        $message = new BurnDown('https://example.com/users/a', 'https://example.com/users/b', otp: $otp);
+        $original = (new Handler())->handle($message, SecretKey::generate(), $keys, 'pkd-mr-v1:test');
+        $bundle = Bundle::fromJson($original->toJson());
         $this->assertSame('BurnDown', $bundle->getAction());
         $this->assertSame($otp, $bundle->getOtp());
 
@@ -425,17 +431,13 @@ class BundleTest extends TestCase
      */
     public function testNonBurnDownIgnoresOtp(): void
     {
-        $json = json_encode([
-            'action' => 'AddKey',
-            'message' => ['actor' => 'test', 'public-key' => 'test', 'time' => '2025-01-01T00:00:00+00:00'],
-            '!pkd-context' => SignedMessage::PKD_CONTEXT,
-            'otp' => 'should-be-ignored',
-            'recent-merkle-root' => 'pkd-mr-v1:test',
-            'signature' => Base64UrlSafe::encodeUnpadded(random_bytes(64)),
-            'symmetric-keys' => [],
-        ]);
-
-        $bundle = Bundle::fromJson($json);
+        $sk = SecretKey::generate();
+        $keys = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('public-key');
+        $message = new AddKey('https://example.com/users/a', $sk->getPublicKey());
+        $original = (new Handler())->handle($message, $sk, $keys, 'pkd-mr-v1:test');
+        $wire = json_decode($original->toJson());
+        $wire->otp = 'should-be-ignored';
+        $bundle = Bundle::fromJson(json_encode($wire, JSON_THROW_ON_ERROR));
         $this->assertSame('AddKey', $bundle->getAction());
         $this->assertNull($bundle->getOtp());
     }

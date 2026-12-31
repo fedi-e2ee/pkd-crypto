@@ -127,6 +127,19 @@ class Version1 implements AttributeVersionInterface
 
     /**
      * @throws CryptoException
+     */
+    public static function assertCiphertextFormat(string $ciphertext): void
+    {
+        if (strlen($ciphertext) < 97) {
+            throw new CryptoException('Truncated encrypted attribute');
+        }
+        if (!hash_equals($ciphertext[0], self::VERSION)) {
+            throw new CryptoException("Invalid version");
+        }
+    }
+
+    /**
+     * @throws CryptoException
      * @throws SodiumException
      */
     #[Override]
@@ -136,13 +149,8 @@ class Version1 implements AttributeVersionInterface
         SymmetricKey $ikm,
         string $merkleRoot
     ): string {
-        if (strlen($ciphertext) < 97) {
-            throw new CryptoException('Truncated encrypted attribute');
-        }
-        $h = substr($ciphertext, 0, 1);
-        if (!hash_equals($h, self::VERSION)) {
-            throw new CryptoException("Invalid version");
-        }
+        self::assertCiphertextFormat($ciphertext);
+        $h = $ciphertext[0];
         $r = substr($ciphertext, 1, 32);
         $Q = substr($ciphertext, 33, 32);
         $t = substr($ciphertext, 65, 32);

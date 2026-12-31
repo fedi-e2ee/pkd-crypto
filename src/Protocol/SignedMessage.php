@@ -18,8 +18,6 @@ use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Random\RandomException;
 use SodiumException;
-use stdClass;
-use function is_null, is_string, json_encode;
 
 //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#protocol-signatures
 //# Every [Protocol Message](#protocol-messages) will contain a digital signature.
@@ -164,6 +162,9 @@ final class SignedMessage implements \JsonSerializable
     public function sign(SecretKey $key): string
     {
         self::assertKeyIsAllowed($key, $this->version);
+        $fields = $this->wireMessage ?? $this->message->toArray();
+        ActionSchema::validateWire($this->message->getAction(), $fields);
+        $this->wireMessage = $fields;
         $this->signature = $key->sign($this->encodeForSigning());
         return $this->getSignature();
     }

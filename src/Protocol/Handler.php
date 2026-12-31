@@ -4,7 +4,9 @@ namespace FediE2EE\PKD\Crypto\Protocol;
 
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\{
+    BundleException,
     CryptoException,
+    InputException,
     JsonException,
     NotImplementedException
 };
@@ -16,6 +18,7 @@ use FediE2EE\PKD\Crypto\{
     SecretKey,
     UtilTrait
 };
+use JsonException as BaseJsonException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\HPKE\{
     HPKE,
@@ -23,6 +26,9 @@ use ParagonIE\HPKE\{
     KEM\DHKEM\EncapsKey,
     KEM\PQKEM\EncapsKey as PQEncapsKey,
 };
+use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
+use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use Random\RandomException;
 use SodiumException;
 use function in_array, is_null;
 
@@ -59,8 +65,14 @@ class Handler
      * Returns a Bundle that wraps the signed message.
      *
      * @api
+     *
+     * @throws BundleException
      * @throws CryptoException
+     * @throws InputException
+     * @throws MLDSAInternalException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
     public function handle(
@@ -70,6 +82,7 @@ class Handler
         string $recentMerkleRoot = ''
     ): Bundle {
         self::assertKeyIsAllowed($secretKey, $this->version);
+        ActionSchema::validateKeys($message->getAction(), $message->toArray(), $keyMap);
         if ($message instanceof Actions\RevokeKeyThirdParty) {
             $token = $message->getRevocationToken();
             (new Revocation())->verifiedIdentity($token);
@@ -106,8 +119,10 @@ class Handler
 
     /**
      * @api
+     *
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws HPKEException
-     * @throws JsonException
      */
     public function hpkeEncrypt(
         Bundle                $bundle,
