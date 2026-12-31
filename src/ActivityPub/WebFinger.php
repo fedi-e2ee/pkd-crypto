@@ -20,7 +20,6 @@ use function array_key_exists,
     extension_loaded,
     filter_var,
     http_build_query,
-    in_array,
     is_array,
     is_null,
     is_object,
@@ -103,6 +102,28 @@ class WebFinger
     }
 
     /**
+     * @throws InputException
+     * @throws NetworkException
+     */
+    private function canonicalizeActorUrl(string $url): ?string
+    {
+        if (!preg_match('#^https?://#i', $url, $m)) {
+            return null;
+        }
+        if (!filter_var($url, FILTER_VALIDATE_URL) || preg_match('/%(?![0-9A-Fa-f]{2})/', $url)) {
+            throw new NetworkException('Invalid URL provided');
+        }
+        if (parse_url($url, PHP_URL_USER) !== null) {
+            throw new InputException('Actor URL must not contain user information');
+        }
+        $remainder = substr($url, strlen($m[0]));
+        if (str_contains($remainder, '://')) {
+            throw new InputException('Parse error: URL contains :// after domain');
+        }
+        return 'https://' . $remainder;
+    }
+
+    /**
      * Canonicalize an ActivityPub user handle (@user@domain or user@domain) into the Actor ID
      * (e.g., https://domain/users/username)
      *
@@ -117,23 +138,9 @@ class WebFinger
         if (array_key_exists($actorUsernameOrUrl, $this->webFingerCache)) {
             return $this->webFingerCache[$actorUsernameOrUrl];
         }
-        // Is this already canonicalized?
-        if (preg_match('#^https?://#i', $actorUsernameOrUrl, $m)) {
-            $url = filter_var($actorUsernameOrUrl, FILTER_VALIDATE_URL);
-            if (!$url || !in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true)) {
-                throw new NetworkException('Invalid URL provided');
-            }
-            if (preg_match('/%(?![0-9A-Fa-f]{2})/', $url)) {
-                throw new NetworkException('Invalid URL provided');
-            }
-            if (parse_url($url, PHP_URL_USER) !== null) {
-                throw new InputException('Actor URL must not contain user information');
-            }
-            $remainder = substr($url, strlen($m[0]));
-            if (str_contains($remainder, '://')) {
-                throw new InputException('Parse error: URL contains :// after domain');
-            }
-            return 'https://' . $remainder;
+        $url = $this->canonicalizeActorUrl($actorUsernameOrUrl);
+        if (!is_null($url)) {
+            return $url;
         }
         ['username' => $username, 'domain' => $domain] = $this->parseActorHandle($actorUsernameOrUrl);
 
@@ -168,11 +175,16 @@ class WebFinger
             if (!is_string($href)) {
                 continue;
             }
-            if (!filter_var($href, FILTER_VALIDATE_URL)) {
+            try {
+                $actorUrl = $this->canonicalizeActorUrl($href);
+            } catch (InputException|NetworkException) {
                 continue;
             }
-            $this->webFingerCache[$actorUsernameOrUrl] = $href;
-            return $href;
+            if (is_null($actorUrl)) {
+                continue;
+            }
+            $this->webFingerCache[$actorUsernameOrUrl] = $actorUrl;
+            return $actorUrl;
         }
         throw new NetworkException('No canonical URL found for ' . $actorUsernameOrUrl);
     }

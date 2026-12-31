@@ -149,8 +149,8 @@ class WebFingerTest extends TestCase
     public function testRootActorUrlsPreserveOpaqueSuffix(): void
     {
         $webFinger = $this->createWebFingerWithMock(new MockHandler());
-        foreach (['http', 'https'] as $scheme) {
-            foreach (['', '/', ':443/', '/Case/%2f/', '?id=a%2Fb'] as $suffix) {
+        foreach (['http', 'https', 'HTTP', 'HTTPS', 'HtTpS'] as $scheme) {
+            foreach (['', '/', ':443/', '/users/alice', '/Case/%2f/', '?id=a%2Fb#Frag'] as $suffix) {
                 $this->assertSame(
                     'https://example.com' . $suffix,
                     $webFinger->canonicalize($scheme . '://example.com' . $suffix)
@@ -221,7 +221,7 @@ class WebFingerTest extends TestCase
                 [
                     'rel' => 'self',
                     'type' => 'application/activity+json',
-                    'href' => 'https://example.com/users/testuser'
+                    'href' => 'HtTp://Example.com:443/Users/%2f?id=a%2Fb#Frag'
                 ]
             ]
         ]);
@@ -239,7 +239,7 @@ class WebFingerTest extends TestCase
         $result2 = $webFinger->canonicalize($input);
 
         $this->assertSame($result1, $result2);
-        $this->assertSame('https://example.com/users/testuser', $result1);
+        $this->assertSame('https://Example.com:443/Users/%2f?id=a%2Fb#Frag', $result1);
         $this->assertSame(0, $mock->count());
     }
 
@@ -512,7 +512,7 @@ class WebFingerTest extends TestCase
                 [
                     'rel' => 'self',
                     'type' => 'application/activity+json',
-                    'href' => 'not-a-valid-url'
+                    'href' => 'ftp://example.com/users/user'
                 ],
                 [
                     'rel' => 'self',
@@ -673,12 +673,30 @@ class WebFingerTest extends TestCase
      * @throws NetworkException
      * @throws SodiumException
      */
-    public function testUppercaseProtocolInUrl(): void
+    public function testRejectsInvalidActorLinks(): void
     {
-        $webFinger = $this->createWebFingerWithMock(new MockHandler());
+        $links = [];
+        foreach ([
+            'ftp://example.com/users/alice',
+            'https://user@example.com/users/alice',
+            'https://example.com/users/%zz',
+            'https://example.com/redirect://example.org',
+            'alice@example.com'
+        ] as $href) {
+            $links[] = [
+                'rel' => 'self',
+                'type' => 'application/activity+json',
+                'href' => $href
+            ];
+        }
+        $mock = new MockHandler([
+            new Response(200, [], json_encode(['links' => $links])),
+        ]);
+        $webFinger = $this->createWebFingerWithMock($mock);
+
         $this->expectException(NetworkException::class);
-        $this->expectExceptionMessage('Invalid URL provided');
-        $webFinger->canonicalize('HTTP://example.com/users/test');
+        $this->expectExceptionMessage('No canonical URL found');
+        $webFinger->canonicalize('alice@example.com');
     }
 
     /**

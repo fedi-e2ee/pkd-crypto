@@ -94,6 +94,7 @@ class ParserTest extends TestCase
                 $recent
             );
         $this->assertInstanceOf(AddKey::class, $decrypted);
+        $this->assertSame($addKey->getActor(), $decrypted->getActor());
     }
 
     /**
