@@ -16,9 +16,9 @@ use function hash_equals, hash_hmac, preg_match, strlen, substr;
 
 class HPKEAdapter
 {
-    public const HPKE_PREFIX = 'hpke:';
-    public const DEFAULT_INFO = 'fedi-e2ee/public-key-directory:v1:protocol-message';
-    public const KEY_ID_DOMAIN = 'fedi-e2ee/public-key-directory:v1:key-id';
+    public const string HPKE_PREFIX = 'hpke:';
+    public const string DEFAULT_INFO = 'fedi-e2ee/public-key-directory:v1:protocol-message';
+    public const string KEY_ID_DOMAIN = 'fedi-e2ee/public-key-directory:v1:key-id';
 
     /**
      * @throws HPKEException

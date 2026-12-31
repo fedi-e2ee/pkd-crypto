@@ -26,7 +26,7 @@ final class SignedMessage implements \JsonSerializable
     use ToStringTrait;
     use UtilTrait;
 
-    public const PKD_CONTEXT = 'https://github.com/fedi-e2ee/public-key-directory/v1';
+    public const string PKD_CONTEXT = 'https://github.com/fedi-e2ee/public-key-directory/v1';
 
     private ProtocolMessageInterface $message;
     private string $recentMerkleRoot;

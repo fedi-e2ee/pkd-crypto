@@ -26,8 +26,8 @@ use function array_fill, count, floor, is_array, pack, strlen, unpack;
  */
 class Base58BtcVarTime
 {
-    protected const MU = 4519;
-    protected const SH = 18;
+    protected const int MU = 4519;
+    protected const int SH = 18;
 
     public static function encode(string $binaryString): string
     {

@@ -56,7 +56,7 @@ class Parser
     use UtilTrait;
 
     /** Actions with no attribute encryption (truly plaintext fields). */
-    public const PLAINTEXT_ACTIONS = ['Checkpoint', 'RevokeKeyThirdParty'];
+    public const array PLAINTEXT_ACTIONS = ['Checkpoint', 'RevokeKeyThirdParty'];
 
     /**
      * Extract a message with encrypted attributes from a Bundle.

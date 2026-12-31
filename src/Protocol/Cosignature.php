@@ -29,7 +29,7 @@ class Cosignature
 {
     use UtilTrait;
 
-    public const CONTEXT = 'fedi-e2ee-v1:cosignature';
+    public const string CONTEXT = 'fedi-e2ee-v1:cosignature';
 
     protected ProtocolVersion $version;
 

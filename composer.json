@@ -19,27 +19,27 @@
     }
   },
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "ext-filter": "*",
     "ext-json": "*",
     "ext-mbstring": "*",
     "ext-openssl": "*",
     "ext-sodium": "*",
-    "guzzlehttp/guzzle": "^7",
+    "guzzlehttp/guzzle": "^7.19.2",
     "psr/http-message": "^2",
-    "paragonie/certainty": "^2|^3",
-    "paragonie/constant_time_encoding": "^2|^3",
-    "paragonie/pqcrypto_compat": "^0.3|^1",
-    "paragonie/hpke": "^0|^1"
+    "paragonie/certainty": "^3.3.0",
+    "paragonie/constant_time_encoding": "^3.1.5",
+    "paragonie/pqcrypto_compat": "^0.4.2",
+    "paragonie/hpke": "^0.8.0"
   },
   "require-dev": {
-    "friendsofphp/php-cs-fixer": "^3.5",
-    "giorgiosironi/eris": "^1",
-    "guzzlehttp/psr7": "^2",
-    "phpunit/phpunit": "^8|^9|^10|^11|^12",
-    "soatok/code-style": ">= 0",
-    "phpstan/phpstan": "^2.1",
-    "vimeo/psalm": "^6|^7"
+    "friendsofphp/php-cs-fixer": "^3.95.33",
+    "giorgiosironi/eris": "^1.4.0",
+    "guzzlehttp/psr7": "^2.13.9",
+    "phpunit/phpunit": "^12.5.52|^13.5.7",
+    "soatok/code-style": "^0.1.2",
+    "phpstan/phpstan": "^2.4.1",
+    "vimeo/psalm": "^7.61.0"
   },
   "suggest": {
     "ext-pqcrypto": "Better performance and security for post-quantum cryptography"

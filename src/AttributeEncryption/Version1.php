@@ -28,12 +28,12 @@ class Version1 implements AttributeVersionInterface
 {
     use UtilTrait;
 
-    public const VERSION = "\x01";
-    public const KDF_ENCRYPT_KEY = "FediE2EE-v1-Compliance-Encryption-Key";
-    public const KDF_AUTH_KEY = "FediE2EE-v1-Compliance-Message-Auth-Key";
-    public const KDF_COMMIT_SALT = "FediE2EE-v1-Compliance-KDF-Salt";
-    public const MEM_LIMIT = 16777216; // 16 MiB
-    public const OPS_LIMIT = 3;
+    public const string VERSION = "\x01";
+    public const string KDF_ENCRYPT_KEY = "FediE2EE-v1-Compliance-Encryption-Key";
+    public const string KDF_AUTH_KEY = "FediE2EE-v1-Compliance-Message-Auth-Key";
+    public const string KDF_COMMIT_SALT = "FediE2EE-v1-Compliance-KDF-Salt";
+    public const int MEM_LIMIT = 16777216; // 16 MiB
+    public const int OPS_LIMIT = 3;
 
     //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
     //# Calculate a commitment of the plaintext
