@@ -5,8 +5,10 @@ namespace FediE2EE\PKD\Crypto\Tests\AttributeEncryption;
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
 use FediE2EE\PKD\Crypto\SymmetricKey;
+use ParagonIE\ConstantTime\Base64UrlSafe;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 #[CoversClass(AttributeKeyMap::class)]
 class AttributeKeyMapTest extends TestCase
@@ -52,5 +54,27 @@ class AttributeKeyMapTest extends TestCase
 
         $keyMap->addRandomKey('test');
         $this->assertFalse($keyMap->isEmpty());
+    }
+
+    public function testNumericAttributeNamesRemainStrings(): void
+    {
+        $keys = (new AttributeKeyMap())->addRandomKey('0')->addRandomKey('12');
+        $this->assertSame(['0', '12'], $keys->getAttributes());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testDecryptFieldsIncludesPresentOptionalFieldAfterUnkeyedFields(): void
+    {
+        $keys = (new AttributeKeyMap())->addRandomKey('aux-id');
+        $cipher = $keys->getVersion()->getAttributeEncryption();
+        $encrypted = $cipher->encryptAttribute('aux-id', 'profile', $keys->getKey('aux-id'), 'root');
+        $attributes = ['time' => '123', 'aux-id' => Base64UrlSafe::encodeUnpadded($encrypted)];
+
+        $this->assertSame(
+            ['time' => '123', 'aux-id' => 'profile'],
+            $keys->decryptFields($attributes, 'root', ['time'], ['aux-id'])
+        );
     }
 }

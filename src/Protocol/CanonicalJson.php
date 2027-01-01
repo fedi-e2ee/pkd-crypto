@@ -8,7 +8,7 @@ use stdClass;
 
 final class CanonicalJson
 {
-    private const FLAGS = JSON_THROW_ON_ERROR
+    private const int FLAGS = JSON_THROW_ON_ERROR
         | JSON_UNESCAPED_SLASHES
         | JSON_UNESCAPED_UNICODE
         | JSON_UNESCAPED_LINE_TERMINATORS;
@@ -47,9 +47,13 @@ final class CanonicalJson
             return self::readString($json, $offset);
         }
         ++$offset;
-        if ($first === '{' || $first === '[') {
+        $end = match ($first) {
+            '{' => '}',
+            '[' => ']',
+            default => null,
+        };
+        if ($end !== null) {
             $object = $first === '{';
-            $end = $object ? '}' : ']';
             $members = [];
             $offset += strspn($json, " \r\n\t", $offset);
             while ($json[$offset] !== $end) {
@@ -87,18 +91,26 @@ final class CanonicalJson
         return $scalar;
     }
 
-    /** Read a quoted string from the already validated JSON text. */
+    /**
+     * Read a quoted string from the already validated JSON text.
+     *
+     * @throws JsonException
+     */
     private static function readString(string $json, int &$offset): string
     {
         $start = $offset++;
-        while ($json[$offset] !== '"') {
-            if ($json[$offset++] === '\\') {
-                ++$offset;
-            }
+        // Scan whole runs of ordinary bytes, skipping escaped quotes and backslashes.
+        $offset += strcspn($json, '"\\', $offset);
+        while ($json[$offset] === '\\') {
+            $offset += 2;
+            $offset += strcspn($json, '"\\', $offset);
         }
         ++$offset;
         /** @var string $value */
-        $value = json_decode(substr($json, $start, $offset - $start), flags: JSON_THROW_ON_ERROR);
+        $value = json_decode(
+            substr($json, $start, $offset - $start),
+            flags: JSON_THROW_ON_ERROR
+        );
         return $value;
     }
 
@@ -119,7 +131,9 @@ final class CanonicalJson
                 if (preg_match('/[^\x00-\x7f]/', (string) $key)) {
                     throw new BundleException('Non-ASCII PKD object name');
                 }
-                $parts[] = json_encode((string) $key, self::FLAGS) . ':' . self::encode($member);
+                $parts[] = json_encode((string) $key, self::FLAGS)
+                    . ':'
+                    . self::encode($member);
             }
             return '{' . implode(',', $parts) . '}';
         }
@@ -155,8 +169,13 @@ final class CanonicalJson
         if ($power < -6 || $power >= 21) {
             return $mantissa . 'e' . $exponent;
         }
+        return self::expandDecimal($mantissa, $power);
+    }
+
+    private static function expandDecimal(string $mantissa, int $power): string
+    {
         $digits = str_replace(['-', '.'], '', $mantissa);
-        $sign = $value < 0 ? '-' : '';
+        $sign = str_starts_with($mantissa, '-') ? '-' : '';
         $decimalPosition = 1 + $power;
 
         if ($decimalPosition <= 0) {

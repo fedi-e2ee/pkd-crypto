@@ -8,7 +8,8 @@ use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     HttpSignatureException,
-    NotImplementedException};
+    NotImplementedException
+};
 use ParagonIE\ConstantTime\Base64;
 use Psr\Http\Message\{
     MessageInterface,
@@ -188,7 +189,7 @@ final class HttpSignature
     protected function verifyInternal(
         PublicKey $publicKey,
         MessageInterface $message,
-        bool $throwIfInvalid = false,
+        bool $throwIfInvalid,
         array $requiredComponents = []
     ): bool {
         if (!$this->protocolVersion->isAlgorithmPermitted(
@@ -377,13 +378,19 @@ final class HttpSignature
         $seen = [];
         $offset = 0;
         while ($offset < strlen($header)) {
-            $matched = preg_match('/\G[ \t]*([^=, \t]+)=((?:[^",]++|"(?:[^"\\\\]++|\\\\["\\\\])*+")++)[ \t]*(,|\z)/', $header, $match, 0, $offset);
+            $matched = preg_match(
+                '/\G[ \t]*([^=, \t]+)=((?:[^",]++|"(?:[^"\\\\]++|\\\\["\\\\])*+")++)[ \t]*(,|\z)/',
+                $header,
+                $match,
+                0,
+                $offset
+            );
             if (!$matched) {
                 throw new HttpSignatureException('Invalid signature header');
             }
             $offset += strlen($match[0]);
             $label = $match[1];
-            if (isset($seen[$label])) {
+            if (!empty($seen[$label])) {
                 throw new HttpSignatureException('Duplicate signature label');
             }
             if ($match[3] === ',' && $offset === strlen($header)) {
@@ -399,8 +406,8 @@ final class HttpSignature
 
     private function getSignatureParamsForBase(string $signatureInput): string
     {
-        preg_match('/^[^=]+=(.*)$/', $signatureInput, $matches);
-        return $matches[1] ?? '';
+        // Both buildSignatureInput() and member() return the selected label followed by "=".
+        return substr($signatureInput, strlen($this->label) + 1);
     }
 
 
@@ -456,15 +463,8 @@ final class HttpSignature
         $coveredComponentsStr = $matches[2];
         $paramsStr = $matches[3];
 
-        $coveredComponents = [];
-        $matched = preg_match_all(
-            '/"([^"]+)"/',
-            $coveredComponentsStr,
-            $componentMatches
-        );
-        if ($matched !== false && $componentMatches[1]) {
-            $coveredComponents = $componentMatches[1];
-        }
+        preg_match_all('/"([^"]+)"/', $coveredComponentsStr, $componentMatches);
+        $coveredComponents = $componentMatches[1];
 
         $expected = implode(' ', array_map(fn ($name) => '"' . $name . '"', $coveredComponents));
         if ($coveredComponentsStr !== $expected) {

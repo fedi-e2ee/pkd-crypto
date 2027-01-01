@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Tests\Protocol;
 
+use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\HPKE\Factory;
 use ParagonIE\HPKE\HPKE;
 use FediE2EE\PKD\Crypto\Protocol\HPKEAdapter;
@@ -16,11 +17,15 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(HPKEAdapter::class)]
 class HPKEAdapterBoundaryTest extends TestCase
 {
+    /**
+     * @throws HPKEException
+     */
     public function testClassicalKemRejectedForSealAndOpen(): void
     {
         $suite = Factory::dhkem_x25519sha256_hkdf_sha256_chacha20poly1305();
         [$secret, $public] = $suite->kem->generateKeys();
         $adapter = new HPKEAdapter($suite);
+        $this->assertIsString($adapter->encodedKeyId($public));
         try {
             $adapter->seal($public, 'test');
             $this->fail('Classical seal accepted');
@@ -30,7 +35,7 @@ class HPKEAdapterBoundaryTest extends TestCase
         $ciphertext = $suite->sealBase($public, 'test', $adapter->keyId($public), HPKEAdapter::DEFAULT_INFO);
         $this->expectException(HPKEException::class);
         $this->expectExceptionMessage('post-quantum');
-        $adapter->open($secret, $public, 'hpke:' . \ParagonIE\ConstantTime\Base64UrlSafe::encodeUnpadded($ciphertext));
+        $adapter->open($secret, $public, 'hpke:' . Base64UrlSafe::encodeUnpadded($ciphertext));
     }
 
     public static function ciphersuites(): array
@@ -43,6 +48,7 @@ class HPKEAdapterBoundaryTest extends TestCase
 
     /**
      * Inputs with leading whitespace before valid base64url content must be rejected by isHpkeCiphertext.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testRejectsLeadingWhitespace(
@@ -62,6 +68,7 @@ class HPKEAdapterBoundaryTest extends TestCase
 
     /**
      * Inputs with leading newline before valid base64url content must be rejected.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testRejectsLeadingNewline(
@@ -81,6 +88,7 @@ class HPKEAdapterBoundaryTest extends TestCase
 
     /**
      * Inputs with trailing newline after valid base64url content must be rejected.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testRejectsTrailingNewline(
@@ -100,6 +108,7 @@ class HPKEAdapterBoundaryTest extends TestCase
 
     /**
      * Inputs with trailing null byte after valid base64url content must be rejected.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testRejectsTrailingNullByte(
@@ -115,6 +124,7 @@ class HPKEAdapterBoundaryTest extends TestCase
 
     /**
      * Inputs with leading null byte before valid base64url content must be rejected.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testRejectsLeadingNullByte(
@@ -130,6 +140,7 @@ class HPKEAdapterBoundaryTest extends TestCase
 
     /**
      * Inputs with leading special characters must be rejected.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testRejectsLeadingSpecialChars(
@@ -169,8 +180,8 @@ class HPKEAdapterBoundaryTest extends TestCase
     }
 
     /**
-     * Valid base64url inputs without padding must still be
-     * accepted.
+     * Valid base64url inputs without padding must still be accepted.
+     * @throws HPKEException
      */
     #[DataProvider("ciphersuites")]
     public function testAcceptsValidBase64url(
@@ -291,5 +302,23 @@ class HPKEAdapterBoundaryTest extends TestCase
             $encapsKey,
             "furry"
         );
+    }
+
+    /**
+     * @throws HPKEException
+     */
+    public function testOpenAcceptsEmptyPlaintextButRejectsATruncatedTag(): void
+    {
+        $suite = Factory::mlkem768_hkdf_sha256_chacha20poly1305();
+        [$secret, $public] = $suite->kem->generateKeys();
+        $adapter = new HPKEAdapter($suite);
+        $payload = $adapter->seal($public, '');
+        $this->assertSame('', $adapter->open($secret, $public, $payload));
+
+        $bytes = Base64UrlSafe::decodeNoPadding(substr($payload, 5));
+        $truncated = 'hpke:' . Base64UrlSafe::encodeUnpadded(substr($bytes, 0, -1));
+        $this->expectException(HPKEException::class);
+        $this->expectExceptionMessage('Truncated HPKE ciphertext');
+        $adapter->open($secret, $public, $truncated);
     }
 }

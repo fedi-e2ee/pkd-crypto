@@ -4,19 +4,12 @@ namespace FediE2EE\PKD\Crypto\Tests\Protocol;
 
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeKeyMap;
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
-use FediE2EE\PKD\Crypto\Exceptions\{
-    BundleException,
-    CryptoException,
-    InputException,
-    JsonException,
-    NetworkException,
-    NotImplementedException,
-    ParserException};
+use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
 use FediE2EE\PKD\Crypto\Protocol\Actions\{
     AddKey,
-    BurnDown
+    BurnDown,
+    RevokeKeyThirdParty
 };
-use GuzzleHttp\Exception\GuzzleException;
 use FediE2EE\PKD\Crypto\Protocol\{
     Handler,
     Bundle,
@@ -27,39 +20,21 @@ use FediE2EE\PKD\Crypto\{
     SecretKey,
     SymmetricKey
 };
-use JsonException as BaseJsonException;
-use Mdanter\Ecc\Exception\InsecureCurveException;
 use ParagonIE\HPKE\{
     Factory,
     HPKE
 };
-use ParagonIE\HPKE\HPKEException;
 use ParagonIE\HPKE\KEM\PQKEM\{
     Algorithm,
     DecapsKey as PQDecapsKey
 };
-use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
-use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use PHPUnit\Framework\TestCase;
-use Random\RandomException;
-use SodiumException;
+use Throwable;
 
 class HandlerTest extends TestCase
 {
     /**
-     * @throws BaseJsonException
-     * @throws BundleException
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws InputException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws ParserException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandler(): void
     {
@@ -97,14 +72,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @throws BundleException
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHpke(): void
     {
@@ -135,19 +103,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @return void
-     * @throws BaseJsonException
-     * @throws BundleException
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws InputException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testMessageFromJson(): void
     {
@@ -173,11 +129,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandle(): void
     {
@@ -205,14 +157,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws HPKEException
-     * @throws InsecureCurveException
-     * @throws JsonException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testAdditionalHpkeEncrypt(): void
     {
@@ -249,10 +194,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandleBurnDownEncryptsAttributes(): void
     {
@@ -292,11 +234,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandleMessageNeedsEncryption(): void
     {
@@ -325,11 +263,7 @@ class HandlerTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws NotImplementedException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandleAlreadyEncryptedMessage(): void
     {
@@ -355,20 +289,15 @@ class HandlerTest extends TestCase
 
         $bundleMessage = $bundle->getMessage();
         $this->assertSame($originalMessage['actor'], $bundleMessage['actor'], 'double-encrypted test');
-        $this->assertSame($originalMessage['public-key'], $bundleMessage['public-key'], 'double-encrypted test');
+        $this->assertSame(
+            $originalMessage['public-key'],
+            $bundleMessage['public-key'],
+            'double-encrypted test'
+        );
     }
 
     /**
-     * @throws CryptoException
-     * @throws GuzzleException
-     * @throws InputException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NetworkException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testHandleRejectsDisallowedAlgorithm(): void
     {
@@ -386,5 +315,18 @@ class HandlerTest extends TestCase
         $this->expectException(CryptoException::class);
         $this->expectExceptionMessage('ed25519 is not permitted');
         $handler->handle($addKey, $ed, $keyMap, (new Tree())->getEncodedRoot());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testHandleVerifiesThirdPartyRevocationToken(): void
+    {
+        $action = new RevokeKeyThirdParty('AA');
+        $key = SecretKey::generate();
+
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage('Invalid token length');
+        (new Handler())->handle($action, $key, new AttributeKeyMap());
     }
 }

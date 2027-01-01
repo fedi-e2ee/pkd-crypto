@@ -24,11 +24,13 @@ use GuzzleHttp\Exception\GuzzleException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use PHPUnit\Framework\Attributes\{
     CoversClass,
-    DataProvider
+    DataProvider,
+    TestWith
 };
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
 use SodiumException;
+use Throwable;
 
 #[CoversClass(Bundle::class)]
 class BundleTest extends TestCase
@@ -254,13 +256,14 @@ class BundleTest extends TestCase
     public function testFromJsonMissingMerkleRoot(): void
     {
         $json = json_encode([
-            'symmetric-keys' => [],
+            '!pkd-context' => SignedMessage::PKD_CONTEXT,
             'action' => 'AddKey',
             'message' => ['actor' => 'test', 'public-key' => 'test'],
             'signature' => 'test',
         ]);
 
         $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Expected a string field for recent-merkle-root');
         Bundle::fromJson($json);
     }
 
@@ -373,6 +376,9 @@ class BundleTest extends TestCase
         $handler = new Handler();
         $bundle = $handler->handle($addKey, $sk, $keyMap, $recent);
         $toJson = $bundle->toJson();
+
+        $override = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('public-key');
+        $this->assertSame($override, Bundle::fromJson($toJson, $override)->getSymmetricKeys());
 
         $decoded = json_decode($toJson, true);
         $this->assertArrayHasKey('symmetric-keys', $decoded);
@@ -497,5 +503,106 @@ class BundleTest extends TestCase
 
         $this->expectException(InputException::class);
         Bundle::fromJson($json, $keyMap);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testCheckpointPreservesAnExplicitEmptyKeyObjectAndOmitsTheRoot(): void
+    {
+        $bundle = new Bundle('Checkpoint', ['time' => '0'], '', '', new AttributeKeyMap());
+        $json = $bundle->toJson();
+        $wire = json_decode($json, flags: JSON_THROW_ON_ERROR);
+        $this->assertEquals((object) [], $wire->{'symmetric-keys'});
+        $this->assertObjectNotHasProperty('recent-merkle-root', $wire);
+        $this->assertSame($json, Bundle::fromJson($json)->toJson());
+
+        $wire->{'recent-merkle-root'} = 'provided';
+        $parsed = Bundle::fromJson(json_encode($wire, JSON_THROW_ON_ERROR));
+        $this->assertSame('provided', $parsed->getRecentMerkleRoot());
+        $this->assertSame($json, $parsed->toJson());
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    /**
+     * @throws Throwable
+     */
+    public function testFromJsonRejectsExplicitEmptyKeysEvenWithAnExternalMap(bool $useExternal): void
+    {
+        $keys = $useExternal
+            ? (new AttributeKeyMap())->addRandomKey('actor')
+            : null;
+        $message = [
+            'time' => '0',
+            'actor' => Base64UrlSafe::encodeUnpadded("\x01" . str_repeat("\0", 96))
+        ];
+        $bundle = new Bundle(
+            'Fireproof',
+            $message,
+            'root',
+            '',
+            new AttributeKeyMap()
+        );
+
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Missing Fireproof attribute key actor');
+        Bundle::fromJson($bundle->toJson(), $keys);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testFromJsonValidatesCiphertextWithoutKeys(): void
+    {
+        $record = [
+            '!pkd-context' => SignedMessage::PKD_CONTEXT,
+            'action' => 'Fireproof',
+            'message' => ['time' => '0', 'actor' => 'AQ'],
+            'recent-merkle-root' => 'root',
+            'signature' => ''
+        ];
+
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage('Truncated encrypted attribute');
+        Bundle::fromJson(json_encode($record, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testUnknownActionKeepsExternalKeysUntilParsing(): void
+    {
+        $keys = (new AttributeKeyMap())->addRandomKey('actor');
+        $bundle = new Bundle('Extension', [], 'root', '', new AttributeKeyMap());
+        $wire = $bundle->toJson();
+        $this->assertEquals((object) [], json_decode($wire, flags: JSON_THROW_ON_ERROR)->message);
+        $decoded = Bundle::fromJson($wire, $keys);
+        $this->assertSame('Extension', $decoded->getAction());
+        $this->assertSame($keys, $decoded->getSymmetricKeys());
+
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Unknown action: Extension');
+        Parser::fromJson($wire, $keys);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testEmbeddedKeysRetainTheirExactJsonNames(): void
+    {
+        // PHP object iteration can strip a NUL-delimited prefix from a property name.
+        $name = "\0extension\0actor";
+        $wire = [
+            '!pkd-context' => SignedMessage::PKD_CONTEXT,
+            'action' => 'Extension',
+            'message' => ['time' => '0'],
+            'recent-merkle-root' => 'root',
+            'signature' => '',
+            'symmetric-keys' => [$name => Base64UrlSafe::encodeUnpadded(str_repeat('a', 32))],
+        ];
+
+        $bundle = Bundle::fromJson(json_encode($wire, JSON_THROW_ON_ERROR));
+        $this->assertSame([$name], $bundle->getSymmetricKeys()->getAttributes());
     }
 }

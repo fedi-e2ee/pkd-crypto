@@ -16,6 +16,7 @@ use function hash,
     pack,
     random_bytes,
     sodium_crypto_pwhash,
+    str_split,
     strlen,
     substr;
 
@@ -87,8 +88,8 @@ class Version1 implements AttributeVersionInterface
         //# Derive an encryption key, `Ek`, and nonce, `n`, through [`KDF`](#version-1-functions)
         $encInfo = self::KDF_ENCRYPT_KEY . $h . $r . self::len($attributeName) . $attributeName;
         $encKeyNonce = hash_hkdf('sha512', $ikm->getBytes(), 48, $encInfo, '');
-        $Ek = substr($encKeyNonce, 0, 32);
-        $n = substr($encKeyNonce, 32, 16);
+        // Split the 48 bytes into a 32-byte key and a 16-byte nonce.
+        [$Ek, $n] = str_split($encKeyNonce, 32);
 
         //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#message-attribute-encryption-algorithm
         //# Derive an authentication key, `Ak`, through [`KDF`](#version-1-functions)
@@ -116,7 +117,6 @@ class Version1 implements AttributeVersionInterface
                 $Ak,
                 true
             ),
-            32,
             32
         );
 
@@ -168,7 +168,6 @@ class Version1 implements AttributeVersionInterface
                 $Ak,
                 true
             ),
-            32,
             32
         );
 
@@ -178,8 +177,8 @@ class Version1 implements AttributeVersionInterface
 
         $encInfo = self::KDF_ENCRYPT_KEY . $h . $r . self::len($attributeName) . $attributeName;
         $encKeyNonce = hash_hkdf('sha512', $ikm->getBytes(), 48, $encInfo, '');
-        $Ek = substr($encKeyNonce, 0, 32);
-        $n = substr($encKeyNonce, 32, 16);
+        // Split the 48 bytes into a 32-byte key and a 16-byte nonce.
+        [$Ek, $n] = str_split($encKeyNonce, 32);
         $p = openssl_encrypt($c, 'aes-256-ctr', $Ek, OPENSSL_RAW_DATA, $n);
         if (!is_string($p)) {
             throw new CryptoException('Could not decrypt using OpenSSL');

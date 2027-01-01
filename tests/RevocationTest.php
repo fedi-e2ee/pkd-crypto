@@ -136,4 +136,20 @@ class RevocationTest extends TestCase
             'extracted signature must verify against extracted signed data'
         );
     }
+
+    /**
+     * @throws CryptoException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    public function testRevokeThirdPartyRequiresADirectoryKey(): void
+    {
+        $key = SecretKey::generate(SigningAlgorithm::ED25519);
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage('ed25519 is not permitted');
+        (new Revocation())->revokeThirdParty($key);
+    }
 }

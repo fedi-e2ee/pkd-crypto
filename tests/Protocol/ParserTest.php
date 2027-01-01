@@ -26,7 +26,8 @@ use FediE2EE\PKD\Crypto\Protocol\{
     Handler,
     ParsedMessage,
     Parser,
-    ProtocolPayload
+    ProtocolPayload,
+    SignedMessage
 };
 use GuzzleHttp\Exception\GuzzleException;
 use Mdanter\Ecc\Exception\InsecureCurveException;
@@ -44,6 +45,7 @@ use ParagonIE\HPKE\{
     KEM\PQKEM\DecapsKey
 };
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversNamespace;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
@@ -51,6 +53,9 @@ use SodiumException;
 use Throwable;
 
 #[CoversClass(Parser::class)]
+#[CoversClass(Handler::class)]
+#[CoversNamespace('FediE2EE\PKD\Crypto\Protocol\Actions')]
+#[CoversNamespace('FediE2EE\PKD\Crypto\Protocol\EncryptedActions')]
 class ParserTest extends TestCase
 {
     /**
@@ -223,24 +228,33 @@ class ParserTest extends TestCase
         $root = (new Tree())->getEncodedRoot();
         $actor = 'https://example.com/users/alice';
         $other = 'https://example.com/users/bob';
+        $time = new \DateTime('@1700000000');
         $message = match ($action) {
-            'AddKey' => new AddKey($actor, $pk),
-            'AddAuxData' => new Actions\AddAuxData($actor, 'example', 'data', 'id'),
-            'BurnDown' => new Actions\BurnDown($actor, $other, otp: '123456'),
-            'Fireproof' => new Actions\Fireproof($actor),
-            'MoveIdentity' => new Actions\MoveIdentity($actor, $other),
+            'AddKey' => new AddKey($actor, $pk, $time),
+            'AddAuxData' => new Actions\AddAuxData($actor, 'example', 'data', 'id', $time),
+            'BurnDown' => new Actions\BurnDown($actor, $other, $time, otp: '123456'),
+            'Fireproof' => new Actions\Fireproof($actor, $time),
+            'MoveIdentity' => new Actions\MoveIdentity($actor, $other, $time),
             'RevokeAuxData' => in_array('aux-data', $fields, true)
-                ? new Actions\RevokeAuxData($actor, 'example', 'data')
-                : new Actions\RevokeAuxData($actor, 'example', auxId: 'id'),
-            'RevokeKey' => new Actions\RevokeKey($actor, $pk),
-            'UndoFireproof' => new Actions\UndoFireproof($actor),
+                ? new Actions\RevokeAuxData($actor, 'example', 'data', time: $time)
+                : new Actions\RevokeAuxData($actor, 'example', auxId: 'id', time: $time),
+            'RevokeKey' => new Actions\RevokeKey($actor, $pk, $time),
+            'UndoFireproof' => new Actions\UndoFireproof($actor, $time),
         };
+        $time->modify('+1 day');
+        $this->assertSame('1700000000', $message->toArray()['time']);
         $handler = new Handler();
         $bundle = $handler->handle($message, $sk, self::keys($fields), $root);
         $parser = new Parser();
         $encrypted = $parser->getEncryptedMessage($bundle);
         $this->assertInstanceOf($expectedClass, $encrypted);
+        $this->assertSame($action, $message->getAction());
+        $this->assertSame($action, $encrypted->getAction());
+        $this->assertSame($message->toArray(), $message->jsonSerialize());
+        $this->assertSame($bundle->getMessage(), $encrypted->jsonSerialize());
         $this->assertSame($encrypted, $encrypted->encrypt($bundle->getSymmetricKeys(), $root));
+        $invalidWire = new $expectedClass(['time' => '01'] + $bundle->getMessage());
+        $this->assertInvalidInput(fn () => $invalidWire->encrypt($bundle->getSymmetricKeys(), $root));
         $parsed = $parser->parse($bundle->toJson(), $pk);
         $this->assertSame($message->toArray(), $parsed->getMessage()->decrypt($parsed->getKeyMap(), $root)->toArray());
         foreach ($fields as $name) {
@@ -358,7 +372,7 @@ class ParserTest extends TestCase
         $parser = new Parser();
         $keys = self::keys(['actor']);
         $actions = [
-            new Actions\Checkpoint('a', $root, $pk, 'b', $root),
+            new Actions\Checkpoint('a', $root, $pk, 'b', $root, new \DateTime('@1700000000')),
             Actions\RevokeKeyThirdParty::forSecretKey($sk),
         ];
         foreach ($actions as $action) {
@@ -390,5 +404,90 @@ class ParserTest extends TestCase
         $this->expectException(CryptoException::class);
         $this->expectExceptionMessage('Unknown action: UnknownAction');
         $parser->getEncryptedMessage($bundle);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testFromJsonRequiresKeysForEncryptedRecords(): void
+    {
+        $wire = [
+            '!pkd-context' => SignedMessage::PKD_CONTEXT,
+            'action' => 'Fireproof',
+            'message' => ['time' => '0', 'actor' => Base64UrlSafe::encodeUnpadded("\x01" . str_repeat("\0", 96))],
+            'recent-merkle-root' => (new Tree())->getEncodedRoot(),
+            'signature' => ''
+        ];
+
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Missing Fireproof attribute key actor');
+        Parser::fromJson(json_encode($wire, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testGetUnencryptedMessageRejectsKeysOnCheckpoint(): void
+    {
+        $bundle = new Bundle('Checkpoint', [], '', '', self::keys(['actor']));
+
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessage('Unexpected attribute key for Checkpoint');
+        (new Parser())->getUnencryptedMessage($bundle);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testGetUnencryptedMessageRejectsEncryptedAction(): void
+    {
+        $bundle = new Bundle('Fireproof', [], '', '', self::keys(['actor']));
+
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage('Unknown action: Fireproof');
+        (new Parser())->getUnencryptedMessage($bundle);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testGetEncryptedMessageRejectsPlaintextAction(): void
+    {
+        $bundle = new Bundle('Checkpoint', ['time' => '0'], '', '', new AttributeKeyMap());
+
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage('Unknown action: Checkpoint');
+        (new Parser())->getEncryptedMessage($bundle);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testParseValidatesThirdPartyRevocationToken(): void
+    {
+        $json = '{"action":"RevokeKeyThirdParty","revocation-token":"AA"}';
+        $parser = new Parser();
+        $token = $parser->parseUnverified($json)->getMessage();
+        $this->assertSame(['revocation-token' => 'AA'], $token->toArray());
+        $this->assertSame('AA', $token->getRevocationToken());
+
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage('Invalid token length');
+        $parser->parse($json);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testParseRejectsWrongVerificationKey(): void
+    {
+        $sk = SecretKey::generate();
+        $action = new Actions\Fireproof('https://example.com/users/alice');
+        $bundle = (new Handler())->handle($action, $sk, self::keys(['actor']), (new Tree())->getEncodedRoot());
+        $wrongKey = SecretKey::generate()->getPublicKey();
+
+        $this->expectException(ParserException::class);
+        $this->expectExceptionMessage('Signature verification failed');
+        (new Parser())->parse($bundle->toJson(), $wrongKey);
     }
 }

@@ -21,6 +21,7 @@ use ParagonIE\ConstantTime\Base64UrlSafe;
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
 use SodiumException;
+use Throwable;
 
 #[CoversClass(IncrementalTree::class)]
 class IncrementalTreeTest extends TestCase
@@ -855,8 +856,15 @@ class IncrementalTreeTest extends TestCase
     #[DataProvider("hashAlgLengthProvider")]
     public function testEncodedEmpty(string $hashAlg, int $length): void
     {
+        $expected = 'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(
+            (
+                $hashAlg === 'blake2b'
+                    ? sodium_crypto_generichash('')
+                    : hash($hashAlg, '', true)
+            )
+        );
         $this->assertSame(
-            'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true))),
+            $expected,
             (new IncrementalTree([], $hashAlg))->getEncodedRoot()
         );
     }
@@ -909,5 +917,43 @@ class IncrementalTreeTest extends TestCase
         } else {
             $this->assertNotSame($it->getEncodedRoot(), $loaded->getEncodedRoot());
         }
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testOnlyCompleteSubtreesAreSerialized(): void
+    {
+        $tree = new IncrementalTree(['a', 'b', 'c']);
+        $state = json_decode($tree->toJson(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertCount(4, $state['nodes']);
+        $this->assertSame(
+            Base64UrlSafe::encode((new Tree(['a', 'b']))->getRoot()),
+            $state['nodes']['1-0']
+        );
+        $this->assertArrayNotHasKey('1-1', $state['nodes']);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testUpdateRootReusesCompletedSubtrees(): void
+    {
+        $leaves = ['a', 'b', 'c', 'd', 'e', 'f'];
+        $tree = new class($leaves) extends IncrementalTree {
+            public int $hashes = 0;
+
+            public function hashNode(string $left, string $right): string
+            {
+                ++$this->hashes;
+                return parent::hashNode($left, $right);
+            }
+        };
+
+        // The four-leaf and two-leaf subtrees are cached. Only their parent needs hashing.
+        $tree->hashes = 0;
+        $tree->updateRoot();
+        $this->assertSame(1, $tree->hashes);
+        $this->assertSame((new Tree($leaves))->getRoot(), $tree->getRoot());
     }
 }

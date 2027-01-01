@@ -48,11 +48,7 @@ class RevokeKeyThirdParty implements ProtocolMessageInterface
     #[Override]
     public function toArray(): array
     {
-        $data = [
-            'revocation-token' => $this->revocationToken
-        ];
-        ksort($data);
-        return $data;
+        return ['revocation-token' => $this->revocationToken];
     }
 
     #[Override]

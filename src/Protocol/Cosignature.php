@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Protocol;
 
 use FediE2EE\PKD\Crypto\Exceptions\{
+    BundleException,
     CryptoException,
     InputException,
     JsonException,
@@ -16,6 +17,7 @@ use FediE2EE\PKD\Crypto\{
     SecretKey,
     UtilTrait
 };
+use JsonException as BaseJsonException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use ParagonIE\PQCrypto\Exception\{
     MLDSAInternalException,
@@ -112,17 +114,18 @@ class Cosignature
      * @param ?ProtocolVersion $version
      * @return array
      *
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws CryptoException
-     * @throws JsonException
+     * @throws InputException
      * @throws MLDSAInternalException
-     * @throws NotImplementedException
      * @throws SodiumException
      */
-    public static function verifyCosignature(PublicKey $pk, string $json, ?ProtocolVersion $version = null): array
-    {
-        if (is_null($version)) {
-            $version = ProtocolVersion::default();
-        }
+    public static function verifyCosignature(
+        PublicKey $pk,
+        string $json,
+        ?ProtocolVersion $version = null
+    ): array {
         self::assertKeyIsAllowed($pk, $version);
         $payload = (array) CanonicalJson::object($json);
         $input = self::signatureInput($payload);
@@ -137,10 +140,11 @@ class Cosignature
     }
 
     /**
+     * @throws BaseJsonException
+     * @throws BundleException
      * @throws CryptoException
-     * @throws JsonException
+     * @throws InputException
      * @throws MLDSAInternalException
-     * @throws NotImplementedException
      * @throws SodiumException
      */
     public static function verifyHead(

@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Tests\Merkle;
 
 use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
+use FediE2EE\PKD\Crypto\Exceptions\InputException;
 use FediE2EE\PKD\Crypto\Merkle\{
     ConsistencyProof,
     InclusionProof,
@@ -15,6 +16,7 @@ use PHPUnit\Framework\Attributes\{
 };
 use PHPUnit\Framework\TestCase;
 use SodiumException;
+use Throwable;
 
 /**
  * @covers Tree
@@ -1253,18 +1255,26 @@ class TreeTest extends TestCase
      * @throws CryptoException
      * @throws SodiumException
      */
-    public function testConsistencyProofOldSizeEqualsNewSize(): void
+    public function testUnchangedTreeSkipsConsistencyProofGeneration(): void
     {
-        $leaves = ['a', 'b', 'c'];
-        $tree = new Tree($leaves);
-        $proof = $tree->getConsistencyProof(3);
-        $this->assertInstanceOf(ConsistencyProof::class, $proof);
-        $this->assertEmpty($proof->proof, 'Consistency proof should be empty when old size === new size');
+        $tree = new class(['a', 'b', 'c']) extends Tree {
+            public int $calls = 0;
+
+            protected function generateConsistencySubProof(int $m, int $start, int $end, bool $isRoot): array
+            {
+                ++$this->calls;
+                return parent::generateConsistencySubProof($m, $start, $end, $isRoot);
+            }
+        };
+
+        $this->assertSame([], $tree->getConsistencyProof($tree->getSize())->proof);
+        $this->assertSame(0, $tree->calls);
+        $this->assertNotEmpty($tree->getConsistencyProof(2)->proof);
+        $this->assertGreaterThan(0, $tree->calls);
     }
 
     /**
-     * @throws CryptoException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testConsistencyProofOldSizeGreaterThanNewSize(): void
     {
@@ -1323,5 +1333,49 @@ class TreeTest extends TestCase
             'pkd-mr-v1:' . Base64UrlSafe::encodeUnpadded(($hashAlg === 'blake2b' ? sodium_crypto_generichash('') : hash($hashAlg, '', true))),
             (new Tree([], $hashAlg))->getEncodedRoot()
         );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testVerifyLeafHashUsesTheSuppliedTreeSize(): void
+    {
+        $tree = new Tree(['a', 'b', 'c']);
+        $proof = $tree->getInclusionProof('c');
+        $root = $tree->getRoot();
+        $hash = $tree->hashLeaf('c');
+        $verifier = new Tree();
+
+        $this->assertTrue($verifier->verifyLeafHash($root, $hash, 3, $proof));
+        $this->assertFalse($verifier->verifyLeafHash($root, $hash, 2, $proof));
+        $this->assertFalse($verifier->verifyLeafHash($root, $hash, 4, $proof));
+        $this->assertFalse($verifier->verifyLeafHash($root, 'c', 3, $proof));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testConsistencyProofRejectsShortNodesBeforeHashing(): void
+    {
+        $tree = new Tree(['a']);
+        $oldRoot = $tree->getRoot();
+        $node = 'short';
+        $newRoot = $tree->hashNode($oldRoot, $node);
+
+        $this->assertFalse(
+            $tree->verifyConsistencyProof(1, 2, $oldRoot, $newRoot, new ConsistencyProof([$node]))
+        );
+    }
+
+    public static function invalidCoordinates(): array
+    {
+        return [['-1'], ['01'], [(string) PHP_INT_MAX . '0']];
+    }
+
+    #[DataProvider('invalidCoordinates')]
+    public function testDecodeCoordinateRejectsInvalidUnsignedIntegers(string $coordinate): void
+    {
+        $this->expectException(InputException::class);
+        Tree::decodeCoordinate($coordinate);
     }
 }

@@ -15,12 +15,22 @@ use FediE2EE\PKD\Crypto\Protocol\{
 use FediE2EE\PKD\Crypto\SecretKey;
 use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
 use SodiumException;
+use Throwable;
 
 class CosignatureTest extends TestCase
 {
+    private const array EMPTY_HEAD = [
+        '!pkd-context' => Cosignature::CONTEXT,
+        'current-time' => '1700000000',
+        'log-url' => 'https://log.example.org',
+        'tree-size' => '0',
+        'merkle-root' => 'pkd-mr-v1:47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU',
+    ];
+
     /**
      * @throws CryptoException
      * @throws SodiumException
@@ -175,6 +185,12 @@ class CosignatureTest extends TestCase
         $this->assertArrayHasKey('log-url', $results);
         $this->assertArrayHasKey('merkle-root', $results);
         $this->assertArrayHasKey('signature', $results);
+
+        $pk = $sk->getPublicKey();
+        $this->assertTrue(Cosignature::verifyHead($pk, $cosigned, 'https://localhost', '1', $expected));
+        $this->assertFalse(Cosignature::verifyHead($pk, $cosigned, 'https://other.test', '1', $expected));
+        $this->assertFalse(Cosignature::verifyHead($pk, $cosigned, 'https://localhost', '2', $expected));
+        $this->assertFalse(Cosignature::verifyHead($pk, $cosigned, 'https://localhost', '1', self::EMPTY_HEAD['merkle-root']));
     }
 
     /**
@@ -242,13 +258,7 @@ class CosignatureTest extends TestCase
     }
 
     /**
-     * @throws CryptoException
-     * @throws JsonException
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
+     * @throws Throwable
      */
     public function testVerifyCosignatureRejectsDisallowedAlgorithm(): void
     {
@@ -257,5 +267,65 @@ class CosignatureTest extends TestCase
         $this->expectException(CryptoException::class);
         $this->expectExceptionMessage('ed25519 is not permitted');
         Cosignature::verifyCosignature($edPk, '{}');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testSignatureInputUsesProtocolFieldOrder(): void
+    {
+        $expected = Cosignature::preAuthEncode([
+            '!pkd-context', Cosignature::CONTEXT,
+            'current-time', '1700000000',
+            'log-url', 'https://log.example.org',
+            'tree-size', '0',
+            'merkle-root', self::EMPTY_HEAD['merkle-root']
+        ]);
+        $this->assertSame(
+            $expected,
+            Cosignature::signatureInput(array_reverse(self::EMPTY_HEAD))
+        );
+    }
+
+    public static function invalidHeads(): array
+    {
+        return [
+            'missing context' => [
+                '!pkd-context',
+                null,
+                'Missing or invalid cosignature field !pkd-context'
+            ],
+            'timestamp with leading zero' => [
+                'current-time',
+                '01',
+                'Invalid cosignature timestamp'
+            ],
+            'HTTP URL' => [
+                'log-url',
+                'http://log.example.org',
+                'Expected an HTTPS log URL'
+            ],
+            'invalid HTTPS URL' => [
+                'log-url',
+                'https://',
+                'Expected an HTTPS log URL'
+            ],
+            'incorrect empty root' => [
+                'merkle-root',
+                'pkd-mr-v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                'Incorrect empty-tree root'
+            ]
+        ];
+    }
+
+    #[DataProvider('invalidHeads')]
+    /**
+     * @throws Throwable
+     */
+    public function testSignatureInputRejectsInvalidHead(string $field, ?string $value, string $reason): void
+    {
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessage($reason);
+        Cosignature::signatureInput([$field => $value] + self::EMPTY_HEAD);
     }
 }
