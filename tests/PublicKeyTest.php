@@ -54,7 +54,7 @@ class PublicKeyTest extends TestCase
     public function testFromStringInvalid(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid public key: algorithm prefix required');
+        $this->expectExceptionMessage('Invalid public key: algorithm prefix required');
         PublicKey::fromString('foo');
     }
 
@@ -101,21 +101,21 @@ class PublicKeyTest extends TestCase
     public function testTooShort(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Public key must be 32 bytes');
+        $this->expectExceptionMessage('Public key must be 32 bytes');
         PublicKey::fromString('ed25519:foo');
     }
 
     public function testTooLong(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Public key must be 32 bytes');
+        $this->expectExceptionMessage('Public key must be 32 bytes');
         PublicKey::fromString('ed25519:' . str_repeat('A', 100));
     }
 
     public function testWrongAlgorithm(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Not a valid signing algorithm: ed448');
+        $this->expectExceptionMessage('Not a valid signing algorithm: ed448');
         PublicKey::fromString('ed448:foo');
     }
 
@@ -308,7 +308,7 @@ class PublicKeyTest extends TestCase
     {
         $this->expectException(CryptoException::class);
         $this->expectExceptionCode(0);
-        $this->expectExceptionMessageIsOrContains('Invalid public key encoding');
+        $this->expectExceptionMessage('Invalid public key encoding');
         PublicKey::fromString('ed25519:abc:def');
     }
 }

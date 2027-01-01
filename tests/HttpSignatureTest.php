@@ -147,7 +147,7 @@ class HttpSignatureTest extends TestCase
     public function testInvalidTimeouts(int $timeoutWindow): void
     {
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid timeout window size: ' . $timeoutWindow);
+        $this->expectExceptionMessage('Invalid timeout window size: ' . $timeoutWindow);
         new HttpSignature('sig1', $timeoutWindow);
     }
 
@@ -214,7 +214,7 @@ class HttpSignatureTest extends TestCase
             'body'
         );
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature');
+        $this->expectExceptionMessage('HTTP header missing: Signature');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -235,7 +235,7 @@ class HttpSignatureTest extends TestCase
         $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature-Input');
+        $this->expectExceptionMessage('HTTP header missing: Signature-Input');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -428,7 +428,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid signature header');
+        $this->expectExceptionMessage('Invalid signature header');
         $httpSignature->verify($pk, $request);
     }
 
@@ -529,7 +529,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Signature extraction failed');
+        $this->expectExceptionMessage('Signature extraction failed');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -587,7 +587,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Unsupported algorithm');
+        $this->expectExceptionMessage('Unsupported algorithm');
         $this->expectExceptionCode(0);
         $httpSignature->verifyThrow($pk, $request);
     }
@@ -618,7 +618,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('No algorithm specified');
+        $this->expectExceptionMessage('No algorithm specified');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -649,7 +649,7 @@ class HttpSignatureTest extends TestCase
 
         $this->assertFalse($httpSignature->verify($pk, $request));
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid or missing "created" parameter');
+        $this->expectExceptionMessage('Invalid or missing "created" parameter');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -676,7 +676,7 @@ class HttpSignatureTest extends TestCase
         $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $oldTime);
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Timeout window exceeded');
+        $this->expectExceptionMessage('Timeout window exceeded');
         $httpSignature->verifyThrow($pk, $signedRequest);
     }
 
@@ -705,7 +705,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature');
+        $this->expectExceptionMessage('HTTP header missing: Signature');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -1262,7 +1262,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains(
+        $this->expectExceptionMessage(
             'Covered component header missing: x-absent'
         );
         $httpSignature->verifyThrow($pk, $signed->withoutHeader('x-absent'));
@@ -1345,7 +1345,7 @@ class HttpSignatureTest extends TestCase
 
         // Must throw HttpSignatureException with specific message
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature');
+        $this->expectExceptionMessage('HTTP header missing: Signature');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -1378,7 +1378,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains(
+        $this->expectExceptionMessage(
             'Covered component header missing: x-absent'
         );
         $httpSignature->verifyThrow($pk, $request);
@@ -1701,7 +1701,7 @@ B64;
         $http = new HttpSignature();
         $this->assertFalse($http->verify($pk, $request));
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Signature algorithm does not match public key');
+        $this->expectExceptionMessage('Signature algorithm does not match public key');
         $http->verifyThrow($pk, $request);
     }
 
@@ -1793,7 +1793,7 @@ B64;
         $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains(
+        $this->expectExceptionMessage(
             'At least one covered component is required when signing'
         );
         $httpSignature->sign($sk, $request, [], 'key');
@@ -1866,7 +1866,7 @@ B64;
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Covered component "@status" requires a response message');
+        $this->expectExceptionMessage('Covered component "@status" requires a response message');
         $httpSignature->verifyThrow($pk, $crafted);
     }
 
@@ -1930,7 +1930,7 @@ B64;
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Covered component header missing: x-absent');
+        $this->expectExceptionMessage('Covered component header missing: x-absent');
         $httpSignature->verifyThrow($pk, $signed->withoutHeader('x-absent'));
     }
 
@@ -2006,7 +2006,7 @@ B64;
     public function testLabelCannotStartWithADigit(): void
     {
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid signature label');
+        $this->expectExceptionMessage('Invalid signature label');
         new HttpSignature('1sig');
     }
 
@@ -2021,7 +2021,7 @@ B64;
         $request = new Request('GET', '/', [$name => $value]);
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains('Signature label already in use');
+        $this->expectExceptionMessage('Signature label already in use');
         (new HttpSignature())->sign($sk, $request, ['@method']);
     }
 
@@ -2034,7 +2034,7 @@ B64;
     {
         $sk = self::skFromSeed('components', SigningAlgorithm::ED25519);
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains($reason);
+        $this->expectExceptionMessage($reason);
         (new HttpSignature())->sign($sk, new Request('GET', '/'), ['@method', $component]);
     }
 
@@ -2058,7 +2058,7 @@ B64;
         ]);
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessageIsOrContains($reason);
+        $this->expectExceptionMessage($reason);
         (new HttpSignature())->verify($pk, $request);
     }
 

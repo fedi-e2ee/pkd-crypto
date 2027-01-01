@@ -63,7 +63,7 @@ class ProtocolPayloadTest extends TestCase
     public function testOrdinaryInputRejectsSeparateSignatureFormats(string $action): void
     {
         $this->expectException(BundleException::class);
-        $this->expectExceptionMessageIsOrContains('Action has a separate signature format');
+        $this->expectExceptionMessage('Action has a separate signature format');
         ProtocolPayload::ordinaryInput($action, (object) [], '');
     }
 
@@ -112,7 +112,7 @@ class ProtocolPayloadTest extends TestCase
     public function testCanonicalRecordRejectsInvalidFields(string $json, string $exception, string $reason): void
     {
         $this->expectException($exception);
-        $this->expectExceptionMessageIsOrContains($reason);
+        $this->expectExceptionMessage($reason);
         ProtocolPayload::canonicalRecord($json);
     }
 
@@ -175,7 +175,7 @@ class ProtocolPayloadTest extends TestCase
         $request->$field = $value;
 
         $this->expectException(BundleException::class);
-        $this->expectExceptionMessageIsOrContains($reason);
+        $this->expectExceptionMessage($reason);
         ProtocolPayload::totpInput($request);
     }
 
@@ -183,7 +183,7 @@ class ProtocolPayloadTest extends TestCase
     {
         $key = SecretKey::generate(SigningAlgorithm::ED25519)->getPublicKey();
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         ProtocolPayload::verifyTotp('{}', $key);
     }
 }

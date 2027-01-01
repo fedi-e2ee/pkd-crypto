@@ -206,7 +206,7 @@ class UtilTraitTest extends TestCase
     {
         $ed = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         $helper = new class() {
             use UtilTrait;
         };
@@ -224,7 +224,7 @@ class UtilTraitTest extends TestCase
     {
         $ed = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         // Passing null must fall through to ProtocolVersion::default() (V1).
         $this->assertKeyIsAllowed($ed, null);
     }
@@ -259,7 +259,7 @@ class UtilTraitTest extends TestCase
 
         $this->assertSame('0', $parser->readName(['name' => '0']));
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Expected a string field for name');
+        $this->expectExceptionMessage('Expected a string field for name');
         $parser->readName(['name' => 0]);
     }
 }

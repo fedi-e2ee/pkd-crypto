@@ -313,7 +313,7 @@ class HandlerTest extends TestCase
 
         $handler = new Handler();
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         $handler->handle($addKey, $ed, $keyMap, (new Tree())->getEncodedRoot());
     }
 
@@ -326,7 +326,7 @@ class HandlerTest extends TestCase
         $key = SecretKey::generate();
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid token length');
+        $this->expectExceptionMessage('Invalid token length');
         (new Handler())->handle($action, $key, new AttributeKeyMap());
     }
 }

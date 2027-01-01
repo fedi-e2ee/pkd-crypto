@@ -51,9 +51,9 @@ class HPKEAdapter
             return false;
         }
         return preg_match(
-                '#^[A-Za-z0-9_-]+\z#',
-                substr($message, strlen(self::HPKE_PREFIX))
-            ) === 1;
+            '#^[A-Za-z0-9_-]+\z#',
+            substr($message, strlen(self::HPKE_PREFIX))
+        ) === 1;
     }
 
     /**

@@ -402,7 +402,7 @@ class ParserTest extends TestCase
 
         $parser = new Parser();
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Unknown action: UnknownAction');
+        $this->expectExceptionMessage('Unknown action: UnknownAction');
         $parser->getEncryptedMessage($bundle);
     }
 
@@ -420,7 +420,7 @@ class ParserTest extends TestCase
         ];
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Missing Fireproof attribute key actor');
+        $this->expectExceptionMessage('Missing Fireproof attribute key actor');
         Parser::fromJson(json_encode($wire, JSON_THROW_ON_ERROR));
     }
 
@@ -432,7 +432,7 @@ class ParserTest extends TestCase
         $bundle = new Bundle('Checkpoint', [], '', '', self::keys(['actor']));
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Unexpected attribute key for Checkpoint');
+        $this->expectExceptionMessage('Unexpected attribute key for Checkpoint');
         (new Parser())->getUnencryptedMessage($bundle);
     }
 
@@ -444,7 +444,7 @@ class ParserTest extends TestCase
         $bundle = new Bundle('Fireproof', [], '', '', self::keys(['actor']));
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Unknown action: Fireproof');
+        $this->expectExceptionMessage('Unknown action: Fireproof');
         (new Parser())->getUnencryptedMessage($bundle);
     }
 
@@ -456,7 +456,7 @@ class ParserTest extends TestCase
         $bundle = new Bundle('Checkpoint', ['time' => '0'], '', '', new AttributeKeyMap());
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Unknown action: Checkpoint');
+        $this->expectExceptionMessage('Unknown action: Checkpoint');
         (new Parser())->getEncryptedMessage($bundle);
     }
 
@@ -472,7 +472,7 @@ class ParserTest extends TestCase
         $this->assertSame('AA', $token->getRevocationToken());
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid token length');
+        $this->expectExceptionMessage('Invalid token length');
         $parser->parse($json);
     }
 
@@ -487,7 +487,7 @@ class ParserTest extends TestCase
         $wrongKey = SecretKey::generate()->getPublicKey();
 
         $this->expectException(ParserException::class);
-        $this->expectExceptionMessageIsOrContains('Signature verification failed');
+        $this->expectExceptionMessage('Signature verification failed');
         (new Parser())->parse($bundle->toJson(), $wrongKey);
     }
 }

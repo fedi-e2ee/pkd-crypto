@@ -149,7 +149,7 @@ class RevocationTest extends TestCase
     {
         $key = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         (new Revocation())->revokeThirdParty($key);
     }
 }

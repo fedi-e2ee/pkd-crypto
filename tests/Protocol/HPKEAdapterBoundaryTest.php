@@ -34,7 +34,7 @@ class HPKEAdapterBoundaryTest extends TestCase
         }
         $ciphertext = $suite->sealBase($public, 'test', $adapter->keyId($public), HPKEAdapter::DEFAULT_INFO);
         $this->expectException(HPKEException::class);
-        $this->expectExceptionMessageIsOrContains('post-quantum');
+        $this->expectExceptionMessage('post-quantum');
         $adapter->open($secret, $public, 'hpke:' . Base64UrlSafe::encodeUnpadded($ciphertext));
     }
 
@@ -282,7 +282,7 @@ class HPKEAdapterBoundaryTest extends TestCase
         [$decapsKey, $encapsKey] = $ciphersuite->kem->generateKeys();
         $adapter = new HPKEAdapter($ciphersuite);
         $this->expectException(HPKEException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid payload: too short');
+        $this->expectExceptionMessage('Invalid payload: too short');
         $adapter->open(
             $decapsKey,
             $encapsKey,
@@ -296,7 +296,7 @@ class HPKEAdapterBoundaryTest extends TestCase
         [$decapsKey, $encapsKey] = $ciphersuite->kem->generateKeys();
         $adapter = new HPKEAdapter($ciphersuite);
         $this->expectException(HPKEException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid payload header');
+        $this->expectExceptionMessage('Invalid payload header');
         $adapter->open(
             $decapsKey,
             $encapsKey,
@@ -318,7 +318,7 @@ class HPKEAdapterBoundaryTest extends TestCase
         $bytes = Base64UrlSafe::decodeNoPadding(substr($payload, 5));
         $truncated = 'hpke:' . Base64UrlSafe::encodeUnpadded(substr($bytes, 0, -1));
         $this->expectException(HPKEException::class);
-        $this->expectExceptionMessageIsOrContains('Truncated HPKE ciphertext');
+        $this->expectExceptionMessage('Truncated HPKE ciphertext');
         $adapter->open($secret, $public, $truncated);
     }
 }

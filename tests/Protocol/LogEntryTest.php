@@ -51,7 +51,7 @@ class LogEntryTest extends TestCase
     public function testDecodeRequiresExactV1Length(int $length): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Expected a 2484-byte v1 log entry');
+        $this->expectExceptionMessage('Expected a 2484-byte v1 log entry');
         LogEntry::decode(str_repeat("\0", $length));
     }
 
@@ -64,7 +64,7 @@ class LogEntryTest extends TestCase
     public function testRejectsIncorrectFieldLengths(int $record, int $signature, int $key, string $field): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains($field);
+        $this->expectExceptionMessage($field);
         new LogEntry(str_repeat('r', $record), str_repeat('s', $signature), str_repeat('k', $key));
     }
 
@@ -75,7 +75,7 @@ class LogEntryTest extends TestCase
     {
         $key = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         LogEntry::sign('{"action":"RevokeKeyThirdParty","revocation-token":"token"}', $key);
     }
 
@@ -87,7 +87,7 @@ class LogEntryTest extends TestCase
         $key = SecretKey::generate(SigningAlgorithm::ED25519)->getPublicKey();
         $entry = LogEntry::decode(str_repeat("\0", 2484));
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $this->expectExceptionMessage('ed25519 is not permitted');
         $entry->verifyDirectory($key);
     }
 }

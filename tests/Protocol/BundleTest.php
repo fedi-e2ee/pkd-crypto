@@ -546,7 +546,7 @@ class BundleTest extends TestCase
         );
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Missing Fireproof attribute key actor');
+        $this->expectExceptionMessage('Missing Fireproof attribute key actor');
         Bundle::fromJson($bundle->toJson(), $keys);
     }
 
@@ -564,7 +564,7 @@ class BundleTest extends TestCase
         ];
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Truncated encrypted attribute');
+        $this->expectExceptionMessage('Truncated encrypted attribute');
         Bundle::fromJson(json_encode($record, JSON_THROW_ON_ERROR));
     }
 
@@ -582,7 +582,7 @@ class BundleTest extends TestCase
         $this->assertSame($keys, $decoded->getSymmetricKeys());
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Unknown action: Extension');
+        $this->expectExceptionMessage('Unknown action: Extension');
         Parser::fromJson($wire, $keys);
     }
 

@@ -28,7 +28,7 @@ class ActionSchemaTest extends TestCase
         ActionSchema::validateKeys('RevokeAuxData', ['aux-id' => 'id'], $keys);
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Missing RevokeAuxData attribute key aux-data');
+        $this->expectExceptionMessage('Missing RevokeAuxData attribute key aux-data');
         ActionSchema::validateKeys('RevokeAuxData', ['aux-data' => 'data'], $keys);
     }
 
@@ -40,7 +40,7 @@ class ActionSchemaTest extends TestCase
         $keys = (new AttributeKeyMap())->addRandomKey('actor')->addRandomKey('aux-data');
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Unexpected attribute key for RevokeAuxData');
+        $this->expectExceptionMessage('Unexpected attribute key for RevokeAuxData');
         ActionSchema::validateKeys('RevokeAuxData', ['aux-id' => 'id'], $keys);
     }
 
@@ -52,7 +52,7 @@ class ActionSchemaTest extends TestCase
         ActionSchema::validateWire('RevokeKeyThirdParty', []);
 
         $this->expectException(InputException::class);
-        $this->expectExceptionMessageIsOrContains('Expected a string field for time');
+        $this->expectExceptionMessage('Expected a string field for time');
         ActionSchema::validateWire('Checkpoint', []);
     }
 
@@ -78,7 +78,7 @@ class ActionSchemaTest extends TestCase
     {
         $this->expectException(CryptoException::class);
         $this->expectExceptionCode(0);
-        $this->expectExceptionMessageIsOrContains($reason);
+        $this->expectExceptionMessage($reason);
         ActionSchema::validateWire('Fireproof', $message);
     }
 }

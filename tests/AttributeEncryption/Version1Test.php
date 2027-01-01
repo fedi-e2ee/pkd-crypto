@@ -96,7 +96,7 @@ class Version1Test extends TestCase
         $encrypted = $v1->encryptAttribute($attribute, $plaintext, $ikm, $merkle);
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid authentication tag');
+        $this->expectExceptionMessage('Invalid authentication tag');
         $v1->decryptAttribute($attribute, $encrypted, new SymmetricKey(str_repeat("\xff", 32)), $merkle);
     }
 
@@ -113,7 +113,7 @@ class Version1Test extends TestCase
         $encrypted = $v1->encryptAttribute($attribute, $plaintext, $ikm, $merkle);
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid plaintext commitment');
+        $this->expectExceptionMessage('Invalid plaintext commitment');
         $v1->decryptAttribute($attribute, $encrypted, $ikm, random_bytes(32));
     }
 
@@ -130,7 +130,7 @@ class Version1Test extends TestCase
         $encrypted[0] = "\x00";
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Invalid version');
+        $this->expectExceptionMessage('Invalid version');
         $v1->decryptAttribute($attribute, $encrypted, $ikm, $merkle);
     }
 
@@ -361,7 +361,7 @@ class Version1Test extends TestCase
         Version1::assertCiphertextFormat($header);
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessageIsOrContains('Truncated encrypted attribute');
+        $this->expectExceptionMessage('Truncated encrypted attribute');
         Version1::assertCiphertextFormat(substr($header, 0, -1));
     }
 }

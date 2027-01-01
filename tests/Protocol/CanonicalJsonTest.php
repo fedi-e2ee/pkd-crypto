@@ -94,7 +94,7 @@ class CanonicalJsonTest extends TestCase
     {
         $this->expectException(BundleException::class);
         $this->expectExceptionCode(0);
-        $this->expectExceptionMessageIsOrContains($reason);
+        $this->expectExceptionMessage($reason);
         CanonicalJson::object($json);
     }
 
