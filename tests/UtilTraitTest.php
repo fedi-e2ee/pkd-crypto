@@ -5,6 +5,7 @@ namespace FediE2EE\PKD\Crypto\Tests;
 use FediE2EE\PKD\Crypto\Enums\ProtocolVersion;
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
 use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
+use FediE2EE\PKD\Crypto\Protocol\Parser;
 use FediE2EE\PKD\Crypto\SecretKey;
 use FediE2EE\PKD\Crypto\UtilTrait;
 use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
@@ -107,9 +108,9 @@ class UtilTraitTest extends TestCase
         // Test dos2unix is publicly accessible
         $this->assertSame("line1\nline2", $helper::dos2unix("line1\r\nline2"));
 
-        // Test preAuthEncode is publicly accessible
-        $encoded = $helper::preAuthEncode(['test']);
-        $this->assertIsString($encoded);
+        // Lengths count bytes, including empty pieces and embedded NULs.
+        $encoded = $helper::preAuthEncode(["a\0", '', 'é']);
+        $this->assertSame(pack('P2', 3, 2) . "a\0" . pack('P2', 0, 2) . 'é', $encoded);
 
         // Test LE64 is publicly accessible
         $packed = $helper::LE64(42);
@@ -205,8 +206,11 @@ class UtilTraitTest extends TestCase
     {
         $ed = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('ed25519 is not permitted');
-        $this->assertKeyIsAllowed($ed, ProtocolVersion::V1);
+        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
+        $helper = new class() {
+            use UtilTrait;
+        };
+        $helper::assertKeyIsAllowed($ed, ProtocolVersion::V1);
     }
 
     /**
@@ -220,7 +224,7 @@ class UtilTraitTest extends TestCase
     {
         $ed = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('ed25519 is not permitted');
+        $this->expectExceptionMessageIsOrContains('ed25519 is not permitted');
         // Passing null must fall through to ProtocolVersion::default() (V1).
         $this->assertKeyIsAllowed($ed, null);
     }
@@ -239,5 +243,23 @@ class UtilTraitTest extends TestCase
         $mldsa = SecretKey::generate(SigningAlgorithm::MLDSA44);
         $this->assertKeyIsAllowed($mldsa, ProtocolVersion::V1);
         $this->assertKeyIsAllowed($mldsa->getPublicKey(), ProtocolVersion::V1);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testParserSubclassesCanReadStringFields(): void
+    {
+        $parser = new class() extends Parser {
+            public function readName(array $fields): string
+            {
+                return self::stringField($fields, 'name');
+            }
+        };
+
+        $this->assertSame('0', $parser->readName(['name' => '0']));
+        $this->expectException(InputException::class);
+        $this->expectExceptionMessageIsOrContains('Expected a string field for name');
+        $parser->readName(['name' => 0]);
     }
 }

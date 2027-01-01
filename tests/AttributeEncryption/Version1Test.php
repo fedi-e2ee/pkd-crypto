@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SodiumException;
+use Throwable;
 
 /**
  * Class CryptoShredTest
@@ -52,10 +53,19 @@ class Version1Test extends TestCase
             '0134a92338404768eafff95b6fdefe575327eb06f5055ab0e2e2057eeef0e0a20673c576123dfd93548464713e8751546ebc7da5d29bd09a83787dbdd3ff8dd7e79f3ec4313028e8d4cac791e11535875b08cde6fb671669d3466c12764a232c1ec98033fd51dcf9ea81305c109cfac31e216bcf0cd85a31be1df828b336957d0a'
         );
 
-        $this->assertSame(
-            hash_hmac('sha256', 'example-plaintext', $seed, true),
-            $v1->decryptAttribute($attr, $kat, $key, $merkle)
-        );
+        $plaintext = hash_hmac('sha256', 'example-plaintext', $seed, true);
+        $this->assertSame($plaintext, $v1->decryptAttribute($attr, $kat, $key, $merkle));
+
+        // Reuse the vector's 32 random bytes immediately after the version byte.
+        $encoder = new class(substr($kat, 1, 32)) extends Version1 {
+            public function __construct(private string $randomData) {}
+
+            protected function getRandomData(): string
+            {
+                return $this->randomData;
+            }
+        };
+        $this->assertSame($kat, $encoder->encryptAttribute($attr, $plaintext, $key, $merkle));
     }
 
     /**
@@ -86,7 +96,7 @@ class Version1Test extends TestCase
         $encrypted = $v1->encryptAttribute($attribute, $plaintext, $ikm, $merkle);
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Invalid authentication tag');
+        $this->expectExceptionMessageIsOrContains('Invalid authentication tag');
         $v1->decryptAttribute($attribute, $encrypted, new SymmetricKey(str_repeat("\xff", 32)), $merkle);
     }
 
@@ -103,7 +113,7 @@ class Version1Test extends TestCase
         $encrypted = $v1->encryptAttribute($attribute, $plaintext, $ikm, $merkle);
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Invalid plaintext commitment');
+        $this->expectExceptionMessageIsOrContains('Invalid plaintext commitment');
         $v1->decryptAttribute($attribute, $encrypted, $ikm, random_bytes(32));
     }
 
@@ -120,7 +130,7 @@ class Version1Test extends TestCase
         $encrypted[0] = "\x00";
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Invalid version');
+        $this->expectExceptionMessageIsOrContains('Invalid version');
         $v1->decryptAttribute($attribute, $encrypted, $ikm, $merkle);
     }
 
@@ -311,12 +321,25 @@ class Version1Test extends TestCase
         }
     }
 
+    /**
+     * @throws Throwable
+     */
     public function testEncryptionSelectsRandomNonces(): void
     {
-        [$v1, $ikm, $merkle] = $this->getBasicData();
+        [, $ikm, $merkle] = $this->getBasicData();
+        $v1 = new class() extends Version1 {
+            public string $lastRandomData;
+
+            protected function getRandomData(): string
+            {
+                return $this->lastRandomData = parent::getRandomData();
+            }
+        };
         $plaintext = 'same plaintext';
         $encrypted1 = $v1->encryptAttribute('attr', $plaintext, $ikm, $merkle);
+        $this->assertSame($v1->lastRandomData, substr($encrypted1, 1, 32));
         $encrypted2 = $v1->encryptAttribute('attr', $plaintext, $ikm, $merkle);
+        $this->assertSame($v1->lastRandomData, substr($encrypted2, 1, 32));
 
         $this->assertNotSame(
             $encrypted1,
@@ -327,5 +350,18 @@ class Version1Test extends TestCase
         $decrypted2 = $v1->decryptAttribute('attr', $encrypted2, $ikm, $merkle);
         $this->assertSame($plaintext, $decrypted1);
         $this->assertSame($plaintext, $decrypted2);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testCiphertextFormatAcceptsAnEmptyPayloadButRequiresTheFullHeader(): void
+    {
+        $header = Version1::VERSION . str_repeat("\0", 96);
+        Version1::assertCiphertextFormat($header);
+
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionMessageIsOrContains('Truncated encrypted attribute');
+        Version1::assertCiphertextFormat(substr($header, 0, -1));
     }
 }

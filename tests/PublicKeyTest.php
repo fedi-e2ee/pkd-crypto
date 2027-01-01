@@ -54,7 +54,7 @@ class PublicKeyTest extends TestCase
     public function testFromStringInvalid(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Invalid public key: algorithm prefix required');
+        $this->expectExceptionMessageIsOrContains('Invalid public key: algorithm prefix required');
         PublicKey::fromString('foo');
     }
 
@@ -101,21 +101,21 @@ class PublicKeyTest extends TestCase
     public function testTooShort(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Public key must be 32 bytes');
+        $this->expectExceptionMessageIsOrContains('Public key must be 32 bytes');
         PublicKey::fromString('ed25519:foo');
     }
 
     public function testTooLong(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Public key must be 32 bytes');
+        $this->expectExceptionMessageIsOrContains('Public key must be 32 bytes');
         PublicKey::fromString('ed25519:' . str_repeat('A', 100));
     }
 
     public function testWrongAlgorithm(): void
     {
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Not a valid signing algorithm: ed448');
+        $this->expectExceptionMessageIsOrContains('Not a valid signing algorithm: ed448');
         PublicKey::fromString('ed448:foo');
     }
 
@@ -196,50 +196,25 @@ class PublicKeyTest extends TestCase
 
     /**
      * @throws CryptoException
+     * @throws InvalidSignatureException
      * @throws MLDSAInternalException
      * @throws NotImplementedException
      * @throws PQCryptoCompatException
      * @throws RandomException
      * @throws SodiumException
      */
-    public static function signatureProvider(): array
+    #[DataProvider('signingAlgorithmProvider')]
+    public function testVerify(SigningAlgorithm $alg): void
     {
-        $sk = SecretKey::generate();
-        $testCases = [
-            [
-                $sk,
-                'message',
-                $sk->sign('message'),
-                true,
-            ],
-        ];
+        $sk = SecretKey::generate($alg);
+        $pk = $sk->getPublicKey();
+        $signature = $sk->sign('message');
 
-        return $testCases;
-    }
-
-    /**
-     * @throws CryptoException
-     * @throws InvalidSignatureException
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws SodiumException
-     */
-    #[DataProvider("signatureProvider")]
-    public function testVerify(
-        SecretKey $secretKey,
-        string $message,
-        string $signature,
-        bool $shouldBeValid,
-    ): void {
-        if (!$shouldBeValid) {
-            $this->expectException(InvalidSignatureException::class);
-            $secretKey->getPublicKey()->verifyThrow($signature, $message);
-        }
-        $this->assertSame(
-            $shouldBeValid,
-            $secretKey->getPublicKey()->verify($signature, $message)
-        );
+        $this->assertTrue($pk->verify($signature, 'message'));
+        $pk->verifyThrow($signature, 'message');
+        $this->assertFalse($pk->verify($signature, 'different'));
+        $this->expectException(InvalidSignatureException::class);
+        $pk->verifyThrow($signature, 'different');
     }
 
     /**
@@ -274,7 +249,6 @@ class PublicKeyTest extends TestCase
      * @throws MLDSAInternalException
      * @throws NotImplementedException
      * @throws PQCryptoCompatException
-     * @throws RandomException
      * @throws SodiumException
      */
     public function testMldsa44(): void
@@ -325,5 +299,16 @@ class PublicKeyTest extends TestCase
         $pk2_b = PublicKey::fromMultibase($multibase58);
         $this->assertSame($pk2->getBytes(), $pk2_a->getBytes());
         $this->assertSame($pk2->getBytes(), $pk2_b->getBytes());
+    }
+
+    /**
+     * @throws CryptoException
+     */
+    public function testExtraColonIsAnEncodingErrorAfterTheAlgorithmPrefix(): void
+    {
+        $this->expectException(CryptoException::class);
+        $this->expectExceptionCode(0);
+        $this->expectExceptionMessageIsOrContains('Invalid public key encoding');
+        PublicKey::fromString('ed25519:abc:def');
     }
 }

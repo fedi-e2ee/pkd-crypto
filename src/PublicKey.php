@@ -6,8 +6,8 @@ use FediE2EE\PKD\Crypto\Encoding\Multibase;
 use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     EncodingException,
-    InvalidSignatureException,
-    NotImplementedException};
+    InvalidSignatureException
+};
 use ParagonIE\ConstantTime\{
     Base64,
     Base64UrlSafe,
@@ -76,8 +76,6 @@ final class PublicKey
                 Base64::encode(
                     Hex::decode(self::PEM_PREFIX_ML_DSA_44) . $this->bytes
                 ),
-            default =>
-                throw new CryptoException('Unknown algorithm: ' . $this->algo),
         };
         return "-----BEGIN PUBLIC KEY-----\n" .
             self::dos2unix(chunk_split($encoded, 64)).
@@ -130,7 +128,6 @@ final class PublicKey
                 Multibase::encode(self::MB_PREFIX_ED25519 . $this->bytes, $useBase58BtcVarTime),
             SigningAlgorithm::MLDSA44 =>
                 Multibase::encode(self::MB_PREFIX_MLDSA44 . $this->bytes, $useBase58BtcVarTime),
-            default => '',
         };
     }
 
@@ -146,10 +143,9 @@ final class PublicKey
         if (is_string($algo)) {
             $algo = SigningAlgorithm::fromString($algo);
         }
-        $prefix = match($algo) {
+        $prefix = match ($algo) {
             SigningAlgorithm::ED25519 => Hex::decode(self::PEM_PREFIX_ED25519),
             SigningAlgorithm::MLDSA44 => Hex::decode(self::PEM_PREFIX_ML_DSA_44),
-            default => throw new CryptoException('Only ed25519 and ml-dsa-44 keys are supported')
         };
         $formattedKey = str_replace('-----BEGIN PUBLIC KEY-----', '', $pem);
         $formattedKey = str_replace('-----END PUBLIC KEY-----', '', $formattedKey);
@@ -233,7 +229,6 @@ final class PublicKey
     /**
      * @throws InvalidSignatureException
      * @throws MLDSAInternalException
-     * @throws NotImplementedException
      * @throws SodiumException
      */
     public function verifyThrow(string $signature, string $message): void
@@ -252,7 +247,6 @@ final class PublicKey
      * @param string $message
      * @return bool
      *
-     * @throws NotImplementedException
      * @throws SodiumException
      * @throws MLDSAInternalException
      */
@@ -263,8 +257,6 @@ final class PublicKey
                 sodium_crypto_sign_verify_detached($signature, $message, $this->bytes),
             SigningAlgorithm::MLDSA44 =>
                 Compat::mldsa44_verify($this->bytes, $signature, $message),
-            default =>
-                throw new NotImplementedException(''),
         };
     }
 }

@@ -13,18 +13,19 @@ use Override;
 use SodiumException;
 use function array_key_exists,
     array_map,
-    floor,
+    decbin,
     hash,
+    intdiv,
     is_array,
     is_int,
     is_string,
     json_decode,
     json_encode,
     json_last_error_msg,
-    log,
     preg_match,
     sodium_crypto_generichash,
     str_starts_with,
+    strlen,
     substr;
 
 /**
@@ -85,7 +86,8 @@ class IncrementalTree extends Tree
         $level = 0;
         $currentIndex = $index;
         while (true) {
-            $siblingIndex = ($currentIndex % 2 === 0) ? $currentIndex + 1 : $currentIndex - 1;
+            $isLeft = $currentIndex % 2 === 0;
+            $siblingIndex = $isLeft ? $currentIndex + 1 : $currentIndex - 1;
             $siblingKey = "{$level}-{$siblingIndex}";
 
             if (!isset($this->nodes[$siblingKey])) {
@@ -96,14 +98,13 @@ class IncrementalTree extends Tree
             }
 
             $siblingHash = $this->nodes[$siblingKey];
-            $leftHash = ($currentIndex % 2 === 0) ? $leafHash : $siblingHash;
-            $rightHash = ($currentIndex % 2 === 0) ? $siblingHash : $leafHash;
-            $parentHash = $this->hashNode($leftHash, $rightHash);
+            $leafHash = $isLeft
+                ? $this->hashNode($leafHash, $siblingHash)
+                : $this->hashNode($siblingHash, $leafHash);
 
             $level++;
-            $currentIndex = (int)floor($currentIndex / 2);
-            $this->nodes["{$level}-{$currentIndex}"] = $parentHash;
-            $leafHash = $parentHash; // The new "leaf" for the next level up.
+            $currentIndex = intdiv($currentIndex, 2);
+            $this->nodes["{$level}-{$currentIndex}"] = $leafHash;
         }
         $this->updateRoot();
     }
@@ -142,16 +143,14 @@ class IncrementalTree extends Tree
 
         // Check if this subtree corresponds to a pre-calculated node.
         // This is true if its size is a power of two and it's aligned.
-        $isPowerOfTwo = ($leafCount > 0) && (($leafCount & ($leafCount - 1)) === 0);
-        if ($isPowerOfTwo) {
-            $level = (int) log($leafCount, 2);
-            // Check for alignment
-            if (($start % $leafCount) === 0) {
-                $index = $start / $leafCount;
-                $key = "{$level}-{$index}";
-                if (isset($this->nodes[$key])) {
-                    return $this->nodes[$key];
-                }
+        $isPowerOfTwo = ($leafCount & ($leafCount - 1)) === 0;
+        if ($isPowerOfTwo && $start % $leafCount === 0) {
+            // For a power of two, the number of trailing binary zeros is the level.
+            $level = strlen(decbin($leafCount)) - 1;
+            $index = intdiv($start, $leafCount);
+            $key = "{$level}-{$index}";
+            if (isset($this->nodes[$key])) {
+                return $this->nodes[$key];
             }
         }
 
@@ -252,51 +251,6 @@ class IncrementalTree extends Tree
         return new InclusionProof(
             $index,
             $this->generateInclusionSubProof($index, 0, $this->size)
-        );
-    }
-
-    /**
-     * @throws CryptoException
-     * @return list<string>
-     * @throws SodiumException
-     */
-    private function generateInclusionSubProof(int $index, int $start, int $end): array
-    {
-        $leafCount = $end - $start;
-        if ($leafCount <= 1) {
-            return [];
-        }
-        $k = self::getSplitPoint($leafCount);
-        $mid = $start + $k;
-        if ($mid < $start) {
-            throw new CryptoException('Integer shenanigans leading to infinite recursion');
-        }
-
-        if ($index < $mid) {
-            $proof = $this->generateInclusionSubProof($index, $start, $mid);
-            $proof[] = $this->getRootForSubtree($mid, $end);
-            return $proof;
-        }
-        $proof = $this->generateInclusionSubProof($index, $mid, $end);
-        $proof[] = $this->getRootForSubtree($start, $mid);
-        return $proof;
-    }
-
-    /**
-     * @throws SodiumException
-     */
-    #[Override]
-    public function getConsistencyProof(int $oldSize): ConsistencyProof
-    {
-        $newSize = $this->getSize();
-        if ($oldSize > $newSize || $oldSize <= 0) {
-            return new ConsistencyProof([]);
-        }
-        if ($oldSize === $newSize) {
-            return new ConsistencyProof([]);
-        }
-        return new ConsistencyProof(
-            $this->generateConsistencySubProof($oldSize, 0, $newSize, true)
         );
     }
 }

@@ -132,10 +132,10 @@ class Revocation
                 throw new CryptoException('mismatched public key');
             }
         }
-        if ($throwIfInvalid) {
-            $pkPrime->verifyThrow($signature, $tmp);
-            return true;
+        if (!$throwIfInvalid) {
+            return $pkPrime->verify($signature, $tmp);
         }
-        return $pkPrime->verify($signature, $tmp);
+        $pkPrime->verifyThrow($signature, $tmp);
+        return true;
     }
 }

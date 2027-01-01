@@ -14,18 +14,26 @@ use FediE2EE\PKD\Crypto\{
     SecretKey
 };
 use GuzzleHttp\Psr7\{
+    FnStream,
     Request,
     Response,
-    Utils};
+    Utils
+};
 use PHPUnit\Framework\Attributes\{
     CoversClass,
-    DataProvider
+    DataProvider,
+    TestWith
 };
 use ParagonIE\ConstantTime\Base64;
 use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\{
+    MessageInterface,
+    UriInterface
+};
 use Random\RandomException;
+use RuntimeException;
 use SodiumException;
 use Throwable;
 
@@ -139,7 +147,7 @@ class HttpSignatureTest extends TestCase
     public function testInvalidTimeouts(int $timeoutWindow): void
     {
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Invalid timeout window size: ' . $timeoutWindow);
+        $this->expectExceptionMessageIsOrContains('Invalid timeout window size: ' . $timeoutWindow);
         new HttpSignature('sig1', $timeoutWindow);
     }
 
@@ -206,7 +214,7 @@ class HttpSignatureTest extends TestCase
             'body'
         );
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('HTTP header missing: Signature');
+        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -227,7 +235,7 @@ class HttpSignatureTest extends TestCase
         $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('HTTP header missing: Signature-Input');
+        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature-Input');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -341,40 +349,29 @@ class HttpSignatureTest extends TestCase
         $this->assertFalse($httpSignature->verify($pk, $request));
     }
 
-    /**
-     * Test verification at exactly the timeout boundary.
-     * This kills the GreaterThan mutation (> to >=).
-     *
-     * @throws CryptoException
-     * @throws HttpSignatureException
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
-     */
-    #[DataProvider("ed25519OnlyProvider")]
-    public function testVerifyExactTimeoutBoundary(SigningAlgorithm $alg): void
+    #[TestWith([null, 300])]
+    #[TestWith([10, 10])]
+    public function testVerifyExactTimeoutBoundary(?int $configuredWindow, int $window): void
     {
-        if (!extension_loaded('pqcrypto')) {
-            $this->markTestSkipped('timeout tests are flakey');
-        }
-        $sk = self::skFromSeed('boundary test', $alg);
+        $sk = self::skFromSeed('boundary test', SigningAlgorithm::ED25519);
         $pk = $sk->getPublicKey();
+        $http = $configuredWindow === null ? new HttpSignature() : new HttpSignature(timeoutWindow: $configuredWindow);
+        $request = new Request('GET', '/');
 
-        $timeout = 10;
-        $httpSignature = new HttpSignature('sig1', $timeout);
-        $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
-
-        // Sign at exactly the timeout boundary (should pass with >)
-        $exactBoundaryTime = time() - $timeout;
-        $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $exactBoundaryTime);
-        $this->assertTrue($httpSignature->verify($pk, $signedRequest));
-
-        // Sign just past the boundary (should fail)
-        $pastBoundaryTime = time() - $timeout - 1;
-        $signedRequest2 = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $pastBoundaryTime);
-        $this->assertFalse($httpSignature->verify($pk, $signedRequest2));
+        // Discard a sample if the clock ticked between signing and verification.
+        for ($attempt = 0; $attempt < 3; ++$attempt) {
+            $now = time();
+            $results = [];
+            foreach ([-$window - 1, -$window, $window, $window + 1] as $offset) {
+                $signed = $http->sign($sk, $request, ['@method'], created: $now + $offset);
+                $results[] = $http->verify($pk, $signed);
+            }
+            if (time() === $now) {
+                $this->assertSame([false, true, true, false], $results);
+                return;
+            }
+        }
+        $this->fail('Could not sample the timeout boundaries within a single second');
     }
 
     /**
@@ -396,7 +393,7 @@ class HttpSignatureTest extends TestCase
         $pk = $sk->getPublicKey();
 
         // Label with characters that need escaping in regex
-        $httpSignature = new HttpSignature('sig.test-1');
+        $httpSignature = new HttpSignature('sig*.test-1');
         $request = new Request('GET', '/test', ['Host' => 'example.org']);
         $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key-id');
 
@@ -431,7 +428,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Invalid signature header');
+        $this->expectExceptionMessageIsOrContains('Invalid signature header');
         $httpSignature->verify($pk, $request);
     }
 
@@ -532,7 +529,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Signature extraction failed');
+        $this->expectExceptionMessageIsOrContains('Signature extraction failed');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -590,7 +587,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Unsupported algorithm');
+        $this->expectExceptionMessageIsOrContains('Unsupported algorithm');
         $this->expectExceptionCode(0);
         $httpSignature->verifyThrow($pk, $request);
     }
@@ -621,7 +618,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('No algorithm specified');
+        $this->expectExceptionMessageIsOrContains('No algorithm specified');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -650,8 +647,9 @@ class HttpSignatureTest extends TestCase
             'body'
         );
 
+        $this->assertFalse($httpSignature->verify($pk, $request));
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Invalid or missing "created" parameter');
+        $this->expectExceptionMessageIsOrContains('Invalid or missing "created" parameter');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -678,7 +676,7 @@ class HttpSignatureTest extends TestCase
         $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $oldTime);
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Timeout window exceeded');
+        $this->expectExceptionMessageIsOrContains('Timeout window exceeded');
         $httpSignature->verifyThrow($pk, $signedRequest);
     }
 
@@ -707,7 +705,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('HTTP header missing: Signature');
+        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -896,40 +894,6 @@ class HttpSignatureTest extends TestCase
 
     /**
      * @throws CryptoException
-     * @throws HttpSignatureException
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
-     */
-    #[DataProvider("ed25519OnlyProvider")]
-    public function testDefaultTimeoutIs300(SigningAlgorithm $alg): void
-    {
-        if (!extension_loaded('pqcrypto')) {
-            $this->markTestSkipped('timeout tests are flakey');
-        }
-        $sk = self::skFromSeed('default timeout test', $alg);
-        $pk = $sk->getPublicKey();
-
-        $httpSignature = new HttpSignature();
-        $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
-        // Let's ensure the signing time doesn't make it invalid
-        $start = microtime(true);
-        $httpSignature->sign($sk, $request, ['@method', 'host'], 'key');
-        $diff = microtime(true) - round($start, 2);
-
-        $created = (int) floor(microtime(true) - 299.0 - $diff);
-        $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $created);
-        $this->assertTrue($httpSignature->verify($pk, $signedRequest));
-
-        $created2 = time() - 301;
-        $signedRequest2 = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $created2);
-        $this->assertFalse($httpSignature->verify($pk, $signedRequest2));
-    }
-
-    /**
-     * @throws CryptoException
      * @throws MLDSAInternalException
      * @throws PQCryptoCompatException
      * @throws RandomException
@@ -966,18 +930,11 @@ class HttpSignatureTest extends TestCase
     public function testMissingSignatureInputWithSignaturePresent(SigningAlgorithm $alg): void
     {
         $pk = self::pkFromSeed('missing sig input test', $alg);
+        $request = $this->createMock(MessageInterface::class);
+        $request->method('hasHeader')->willReturnMap([['Signature-Input', false], ['Signature', true]]);
+        $request->expects($this->never())->method('getHeaderLine');
 
-        $httpSignature = new HttpSignature();
-        $request = new Request(
-            'POST',
-            '/foo',
-            [
-                'Host' => 'example.com',
-                'Signature' => 'sig1=:' . str_repeat('A', 86) . ':',
-            ],
-            'body'
-        );
-        $this->assertFalse($httpSignature->verify($pk, $request));
+        $this->assertFalse((new HttpSignature())->verify($pk, $request));
     }
 
     /**
@@ -1305,7 +1262,7 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage(
+        $this->expectExceptionMessageIsOrContains(
             'Covered component header missing: x-absent'
         );
         $httpSignature->verifyThrow($pk, $signed->withoutHeader('x-absent'));
@@ -1388,7 +1345,7 @@ class HttpSignatureTest extends TestCase
 
         // Must throw HttpSignatureException with specific message
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('HTTP header missing: Signature');
+        $this->expectExceptionMessageIsOrContains('HTTP header missing: Signature');
         $httpSignature->verifyThrow($pk, $request);
     }
 
@@ -1421,53 +1378,10 @@ class HttpSignatureTest extends TestCase
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage(
+        $this->expectExceptionMessageIsOrContains(
             'Covered component header missing: x-absent'
         );
         $httpSignature->verifyThrow($pk, $request);
-    }
-
-    /**
-     * @throws CryptoException
-     * @throws HttpSignatureException
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
-     */
-    #[DataProvider("ed25519OnlyProvider")]
-    public function testDefaultTimeoutExactBoundary(SigningAlgorithm $alg): void
-    {
-        if (!extension_loaded('pqcrypto')) {
-            $this->markTestSkipped('timeout tests are flakey');
-        }
-        $sk = self::skFromSeed('default timeout exact', $alg);
-        $pk = $sk->getPublicKey();
-
-        $httpSignature = new HttpSignature();
-        $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
-
-        // Let's ensure the signing time doesn't make it invalid
-        $start = microtime(true);
-        $httpSignature->sign($sk, $request, ['@method', 'host'], 'key');
-        $diff = microtime(true) - round($start, 2);
-
-        // Exactly 300 seconds ago should pass (boundary)
-        $created = (int) floor(microtime(true) - 300.0 - $diff);
-        $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $created);
-        $this->assertTrue(
-            $httpSignature->verify($pk, $signedRequest),
-            'Signature created exactly 300 seconds ago should be valid'
-        );
-
-        // 301 seconds ago should fail
-        $created2 = time() - 301;
-        $signedRequest2 = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key', $created2);
-        $this->assertFalse(
-            $httpSignature->verify($pk, $signedRequest2),
-            'Signature created 301 seconds ago should be invalid'
-        );
     }
 
     /**
@@ -1596,7 +1510,9 @@ class HttpSignatureTest extends TestCase
         $signed = $b->sign($pq, $signed, ['content-digest', '@status']);
         $this->assertTrue($a->verify($ed->getPublicKey(), $signed));
         $this->assertFalse($a->verifyBody($ed->getPublicKey(), $signed));
+        $signed->getBody()->seek(3);
         $this->assertTrue($b->verifyBody($pq->getPublicKey(), $signed, ['@status']));
+        $this->assertSame(3, $signed->getBody()->tell());
         $changed = $signed->withBody(Utils::streamFor('{"a":2}'));
         $this->assertFalse($b->verifyBody($pq->getPublicKey(), $changed, ['@status']));
     }
@@ -1769,36 +1685,24 @@ B64;
         );
     }
 
-    /**
-     * @throws CryptoException
-     * @throws HttpSignatureException
-     * @throws MLDSAInternalException
-     * @throws NotImplementedException
-     * @throws PQCryptoCompatException
-     * @throws RandomException
-     * @throws SodiumException
-     */
-    public function testVerifyAcceptsMldsa44Hyphenated(): void
+    public function testVerifyRejectsAlgorithmMismatchEvenWithValidSignature(): void
     {
-        $sk = self::skFromSeed('mldsa-44 hyphen', SigningAlgorithm::ED25519);
+        $sk = self::skFromSeed('algorithm mismatch', SigningAlgorithm::ED25519);
+        $params = '("@method");alg="mldsa-44";created=' . time();
+        $base = '"@method": POST' . "\n" . '"@signature-params": ' . $params;
+        $signature = $sk->sign($base);
+        $request = new Request('POST', '/', [
+            'Signature-Input' => 'sig1=' . $params,
+            'Signature' => 'sig1=:' . Base64::encode($signature) . ':',
+        ]);
+
         $pk = $sk->getPublicKey();
-
-        $httpSignature = new HttpSignature();
-        $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
-
-        $signed = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key');
-        $sigInput = str_replace('alg="ed25519"', 'alg="mldsa-44"', $signed->getHeaderLine('Signature-Input'));
-        $crafted = new Request(
-            'POST',
-            '/foo',
-            [
-                'Host' => 'example.com',
-                'Signature-Input' => $sigInput,
-                'Signature' => $signed->getHeaderLine('Signature'),
-            ],
-            'body'
-        );
-        $this->assertFalse($httpSignature->verify($pk, $crafted));
+        $this->assertTrue($pk->verify($signature, $base));
+        $http = new HttpSignature();
+        $this->assertFalse($http->verify($pk, $request));
+        $this->expectException(HttpSignatureException::class);
+        $this->expectExceptionMessageIsOrContains('Signature algorithm does not match public key');
+        $http->verifyThrow($pk, $request);
     }
 
     /**
@@ -1810,16 +1714,19 @@ B64;
      * @throws RandomException
      * @throws SodiumException
      */
-    public function testVerifyAcceptsLegacyMldsa44Algorithm(): void
+    #[TestWith(['mldsa44'])]
+    #[TestWith(['mldsa-44'])]
+    public function testVerifyAcceptsLegacyMldsa44Algorithm(string $algorithm): void
     {
         $sk = self::skFromSeed('legacy mldsa44 http alg', SigningAlgorithm::MLDSA44);
         $pk = $sk->getPublicKey();
         $created = time();
-        $signatureInput = 'sig1=("@method" "host");alg="mldsa44";keyid="key";created=' . $created;
+        $params = '("@method" "host");alg="' . $algorithm . '";keyid="key";created=' . $created;
+        $signatureInput = 'sig1=' . $params;
         $signatureBase = implode("\n", [
             '"@method": POST',
             '"host": example.com',
-            '"@signature-params": ("@method" "host");alg="mldsa44";keyid="key";created=' . $created,
+            '"@signature-params": ' . $params,
         ]);
         $signature = Base64::encode($sk->sign($signatureBase));
 
@@ -1886,7 +1793,7 @@ B64;
         $request = new Request('POST', '/foo', ['Host' => 'example.com'], 'body');
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage(
+        $this->expectExceptionMessageIsOrContains(
             'At least one covered component is required when signing'
         );
         $httpSignature->sign($sk, $request, [], 'key');
@@ -1959,7 +1866,7 @@ B64;
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Covered component "@status" requires a response message');
+        $this->expectExceptionMessageIsOrContains('Covered component "@status" requires a response message');
         $httpSignature->verifyThrow($pk, $crafted);
     }
 
@@ -2023,7 +1930,7 @@ B64;
         );
 
         $this->expectException(HttpSignatureException::class);
-        $this->expectExceptionMessage('Covered component header missing: x-absent');
+        $this->expectExceptionMessageIsOrContains('Covered component header missing: x-absent');
         $httpSignature->verifyThrow($pk, $signed->withoutHeader('x-absent'));
     }
 
@@ -2036,7 +1943,12 @@ B64;
         $pk = $sk->getPublicKey();
         $http = new HttpSignature();
         $created = time();
+        // Guzzle normally lowercases the host before HttpSignature sees it.
+        $uri = $this->createStub(UriInterface::class);
+        $uri->method('getHost')->willReturn('Mixed.Example');
+        $uri->method('getPort')->willReturn(8443);
         $cases = [
+            [(new Request('GET', '/'))->withUri($uri), ['@authority' => 'mixed.example:8443']],
             [new Request('GET', 'https://EXAMPLE.com:443'), ['@method' => 'GET', '@authority' => 'example.com']],
             [
                 new Request('POST', 'https://Example.org:8443/Inbox%2F?test'),
@@ -2057,7 +1969,7 @@ B64;
             $signature = Base64::decode(substr($signed->getHeaderLine('Signature'), 6, -1));
             $this->assertTrue(sodium_crypto_sign_verify_detached($signature, $base, $pk->getBytes()));
             if ($signed instanceof Request) {
-                $other = $signed->withUri($signed->getUri()->withHost('other.example'), true);
+                $other = $signed->withUri(Utils::uriFor('https://other.example/'), true);
                 $this->assertFalse($http->verify($pk, $other));
             }
         }
@@ -2086,5 +1998,115 @@ B64;
         $sk = self::skFromSeed('unresolved components', SigningAlgorithm::ED25519);
         $this->expectException(HttpSignatureException::class);
         (new HttpSignature())->sign($sk, $message, [$component]);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testLabelCannotStartWithADigit(): void
+    {
+        $this->expectException(HttpSignatureException::class);
+        $this->expectExceptionMessageIsOrContains('Invalid signature label');
+        new HttpSignature('1sig');
+    }
+
+    #[TestWith(['Signature', 'sig1=:AAAA:'])]
+    #[TestWith(['Signature-Input', 'sig1=("@method")'])]
+    /**
+     * @throws Throwable
+     */
+    public function testSignRejectsLabelAlreadyInEitherHeader(string $name, string $value): void
+    {
+        $sk = self::skFromSeed('existing label', SigningAlgorithm::ED25519);
+        $request = new Request('GET', '/', [$name => $value]);
+
+        $this->expectException(HttpSignatureException::class);
+        $this->expectExceptionMessageIsOrContains('Signature label already in use');
+        (new HttpSignature())->sign($sk, $request, ['@method']);
+    }
+
+    #[TestWith(['@bad name', 'Invalid component name'])]
+    #[TestWith(['@METHOD', 'Duplicate covered component'])]
+    /**
+     * @throws Throwable
+     */
+    public function testSignValidatesNormalizedComponents(string $component, string $reason): void
+    {
+        $sk = self::skFromSeed('components', SigningAlgorithm::ED25519);
+        $this->expectException(HttpSignatureException::class);
+        $this->expectExceptionMessageIsOrContains($reason);
+        (new HttpSignature())->sign($sk, new Request('GET', '/'), ['@method', $component]);
+    }
+
+    #[TestWith(['sig1=("@method" "@method")', 'Duplicate covered component'])]
+    #[TestWith(['sig1=("@method");created=1;created=2', 'Duplicate signature parameter'])]
+    #[TestWith(['sig1=("@method"),', 'Invalid signature header'])]
+    #[TestWith(['sig1=("@method"), sig1=("@path")', 'Duplicate signature label'])]
+    #[TestWith(["sig1=(\"@method\");created=1\n;alg=\"ed25519\"", 'Invalid signature header'])]
+    /**
+     * @throws Throwable
+     */
+    public function testVerifyRejectsMalformedSignatureInput(string $input, string $reason): void
+    {
+        $pk = self::pkFromSeed('components', SigningAlgorithm::ED25519);
+        // Supply the raw field value without Guzzle validating it first.
+        $request = $this->createStub(MessageInterface::class);
+        $request->method('hasHeader')->willReturn(true);
+        $request->method('getHeaderLine')->willReturnMap([
+            ['Signature-Input', $input],
+            ['Signature', 'sig1=:AAAA:'],
+        ]);
+
+        $this->expectException(HttpSignatureException::class);
+        $this->expectExceptionMessageIsOrContains($reason);
+        (new HttpSignature())->verify($pk, $request);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testVerifyIgnoresWhitespaceBeforeTheNextLabel(): void
+    {
+        $sk = self::skFromSeed('multiple labels', SigningAlgorithm::ED25519);
+        $http = new HttpSignature();
+        $signed = $http->sign($sk, new Request('GET', '/'), ['@method'], 'key,1');
+        $signed = $signed
+            ->withHeader('Signature-Input', $signed->getHeaderLine('Signature-Input') . " \t, other=(\"@path\")")
+            ->withHeader('Signature', $signed->getHeaderLine('Signature') . " \t, other=:AAAA:");
+
+        $this->assertTrue($http->verify($sk->getPublicKey(), $signed));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testVerifyBodyReturnsFalseForUnsignedResponse(): void
+    {
+        $pk = self::pkFromSeed('unsigned', SigningAlgorithm::ED25519);
+        $this->assertFalse((new HttpSignature())->verifyBody($pk, new Response()));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testVerifyBodyRestoresPositionWhenReadingFails(): void
+    {
+        $sk = self::skFromSeed('unreadable body', SigningAlgorithm::ED25519);
+        $stream = Utils::streamFor('body');
+        $stream->seek(2);
+        $body = FnStream::decorate($stream, [
+            'getContents' => static fn () => throw new RuntimeException('Read failed')
+        ]);
+        $digest = 'sha-256=:' . Base64::encode(hash('sha256', 'body', true)) . ':';
+        $http = new HttpSignature();
+        $signed = $http->sign($sk, new Response(200, ['Content-Digest' => $digest], $body), ['content-digest']);
+
+        try {
+            $http->verifyBody($sk->getPublicKey(), $signed);
+            $this->fail('Expected the read failure to propagate');
+        } catch (RuntimeException $e) {
+            $this->assertSame('Read failed', $e->getMessage());
+            $this->assertSame(2, $stream->tell());
+        }
     }
 }

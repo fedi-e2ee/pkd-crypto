@@ -12,7 +12,7 @@ use ParagonIE\HPKE\Interfaces\{
 };
 use ParagonIE\HPKE\KEM\PostQuantumKEM;
 use SensitiveParameter;
-use function hash_equals, hash_hmac, preg_match, strlen, substr;
+use function hash_equals, hash_hmac, preg_match, str_starts_with, strlen, substr;
 
 class HPKEAdapter
 {
@@ -47,14 +47,13 @@ class HPKEAdapter
      */
     public function isHpkeCiphertext(string $message): bool
     {
-        if (strlen($message) < 5) {
+        if (!str_starts_with($message, self::HPKE_PREFIX)) {
             return false;
         }
-        $header = substr($message, 0, 5);
-        if (!hash_equals($header, self::HPKE_PREFIX)) {
-            return false;
-        }
-        return preg_match('#^[A-Za-z0-9-_]+\z#', substr($message, 5)) === 1;
+        return preg_match(
+                '#^[A-Za-z0-9_-]+\z#',
+                substr($message, strlen(self::HPKE_PREFIX))
+            ) === 1;
     }
 
     /**
@@ -129,6 +128,9 @@ class HPKEAdapter
         return hash_hmac($hashAlgo, self::KEY_ID_DOMAIN, $keyBytes, true);
     }
 
+    /**
+     * @throws HPKEException
+     */
     public function encodedKeyId(EncapsKeyInterface $encapsKey): string
     {
         return Base64UrlSafe::encodeUnpadded($this->keyId($encapsKey));

@@ -150,7 +150,7 @@ class Tree
      * @return list<string>
      * @throws SodiumException
      */
-    private function generateInclusionSubProof(int $index, int $start, int $end): array
+    protected function generateInclusionSubProof(int $index, int $start, int $end): array
     {
         $leafCount = $end - $start;
         if ($leafCount <= 1) {
@@ -221,10 +221,7 @@ class Tree
     public function getConsistencyProof(int $oldSize): ConsistencyProof
     {
         $newSize = $this->getSize();
-        if ($oldSize > $newSize || $oldSize <= 0) {
-            return new ConsistencyProof([]);
-        }
-        if ($oldSize === $newSize) {
+        if ($oldSize >= $newSize || $oldSize <= 0) {
             return new ConsistencyProof([]);
         }
         return new ConsistencyProof(

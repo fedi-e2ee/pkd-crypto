@@ -23,7 +23,10 @@ use PHPUnit\Framework\Attributes\{
     DataProvider,
     Group
 };
-use ParagonIE\Certainty\Fetch;
+use ParagonIE\Certainty\{
+    Fetch,
+    RemoteFetch
+};
 use PHPUnit\Framework\TestCase;
 use SodiumException;
 
@@ -73,6 +76,15 @@ class WebFingerTest extends TestCase
             }
         }
         $this->assertSame($expected, $actual, $input);
+    }
+
+    public function testDefaultFetcherUsesProjectCache(): void
+    {
+        $client = new Client();
+        $fetcher = (new WebFinger($client))->getCaCertFetcher();
+        $this->assertInstanceOf(RemoteFetch::class, $fetcher);
+        $expected = new RemoteFetch(dirname(__DIR__, 2) . '/cache', http: $client);
+        $this->assertEquals($expected, $fetcher->setHttpClient($client));
     }
 
     #[Group('network')]
@@ -405,6 +417,7 @@ class WebFingerTest extends TestCase
     {
         $response = json_encode([
             'links' => [
+                ['rel' => 'self', 'type' => 'application/activity+json', 'href' => 'https://user@example.com/'],
                 ['rel' => 'self'], // Missing type and href
                 ['type' => 'application/activity+json'], // Missing rel and href
                 ['href' => 'https://example.com'], // Missing rel and type
@@ -620,8 +633,11 @@ class WebFingerTest extends TestCase
 
         $webFinger = $this->createWebFingerWithMock($mock);
 
-        // Without leading @
         $result = $webFinger->canonicalize('user@example.com');
+        $this->assertSame(
+            'https://example.com/.well-known/webfinger?resource=acct%3Auser%40example.com',
+            (string) $mock->getLastRequest()->getUri()
+        );
         $this->assertSame('https://example.com/users/user', $result);
     }
 

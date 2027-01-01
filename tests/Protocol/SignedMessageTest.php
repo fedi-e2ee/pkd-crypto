@@ -11,6 +11,9 @@ use FediE2EE\PKD\Crypto\Exceptions\{
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
 use FediE2EE\PKD\Crypto\Protocol\{
     Actions\AddKey,
+    Actions\Checkpoint,
+    Bundle,
+    ProtocolPayload,
     EncryptedProtocolMessageInterface,
     ProtocolMessageInterface,
     SignedMessage
@@ -505,5 +508,30 @@ class SignedMessageTest extends TestCase
         $this->expectException(CryptoException::class);
         $this->expectExceptionMessage('ed25519 is not permitted');
         $sm->verify($ed->getPublicKey());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testFromBundlePreservesWireExtensionsWhenSigningCheckpoint(): void
+    {
+        $sk = SecretKey::generate();
+        $checkpoint = new Checkpoint(
+            'a',
+            'root-a',
+            $sk->getPublicKey(),
+            'b',
+            'root-b'
+        );
+        $wire = $checkpoint->toArray() + ['extension' => ['extra' => true]];
+        $bundle = new Bundle('Checkpoint', $wire, '', '', new AttributeKeyMap());
+        $signed = $bundle->toSignedMessage();
+        $input = ProtocolPayload::ordinaryInput('Checkpoint', (object) $wire, '');
+
+        $this->assertSame($checkpoint->toArray(), $signed->getInnerMessage()->toArray());
+        $this->assertSame($input, $signed->encodeForSigning());
+        $signature = $signed->sign($sk);
+        $this->assertTrue($sk->getPublicKey()->verify(Base64UrlSafe::decodeNoPadding($signature), $input));
+        $this->assertSame($wire, $signed->toArray()['message']);
     }
 }

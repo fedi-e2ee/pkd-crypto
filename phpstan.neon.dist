@@ -1,10 +1,7 @@
 parameters:
-	level: 5
-	paths:
-		- src
+    level: 5
+    paths:
+        - src
 
-	ignoreErrors:
-		-
-			identifier: function.alreadyNarrowedType
-		-
-			identifier: match.alwaysTrue
+    ignoreErrors:
+        - identifier: function.alreadyNarrowedType
