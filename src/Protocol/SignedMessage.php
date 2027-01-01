@@ -18,7 +18,6 @@ use ParagonIE\PQCrypto\Exception\MLDSAInternalException;
 use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use Random\RandomException;
 use SodiumException;
-use function is_null, is_string, json_encode;
 
 //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#protocol-signatures
 //# Every [Protocol Message](#protocol-messages) will contain a digital signature.
@@ -27,12 +26,13 @@ final class SignedMessage implements \JsonSerializable
     use ToStringTrait;
     use UtilTrait;
 
-    public const PKD_CONTEXT = 'https://github.com/fedi-e2ee/public-key-directory/v1';
+    public const string PKD_CONTEXT = 'https://github.com/fedi-e2ee/public-key-directory/v1';
 
     private ProtocolMessageInterface $message;
     private string $recentMerkleRoot;
     private ?string $signature;
     private ProtocolVersion $version;
+    private ?array $wireMessage = null;
 
     public function __construct(
         ProtocolMessageInterface $message,
@@ -57,6 +57,13 @@ final class SignedMessage implements \JsonSerializable
      * @throws RandomException
      * @throws SodiumException
      */
+    public static function fromBundle(Bundle $bundle, ProtocolVersion $version): self
+    {
+        $signed = new self($bundle->innerMessage(), $bundle->getRecentMerkleRoot(), $bundle->getSignature(), $version);
+        $signed->wireMessage = $bundle->getMessage();
+        return $signed;
+    }
+
     public static function init(
         ProtocolMessageInterface $message,
         string $recentMerkleRoot,
@@ -84,6 +91,9 @@ final class SignedMessage implements \JsonSerializable
             'message' => $toArray,
             'recent-merkle-root' => $this->recentMerkleRoot
         ];
+        if ($data['action'] === 'Checkpoint') {
+            unset($data['recent-merkle-root']);
+        }
         ksort($data);
         return $data;
     }
@@ -95,27 +105,20 @@ final class SignedMessage implements \JsonSerializable
      */
     public function encodeForSigning(): string
     {
-        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#protocol-signatures
-        //# Object keys **MUST** be sorted in ASCII byte order, and there **MUST** be no duplicate keys.
-        $encodedMessage = json_encode(
-            $this->message,
-            JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
-        );
-        if (!is_string($encodedMessage)) {
-            throw new CryptoException("Could not encode message for signing");
-        }
-        //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#protocol-signatures
-        //# To ensure domain separation, we will use Pre-Authentication Encoding
-        return $this->preAuthEncode([
-            '!pkd-context',
-            self::PKD_CONTEXT,
-            'action',
+        $message = (object) ($this->wireMessage ?? $this->message->toArray());
+        return ProtocolPayload::ordinaryInput(
             $this->message->getAction(),
-            'message',
-            $encodedMessage,
-            'recent-merkle-root',
+            $message,
             $this->recentMerkleRoot
-        ]);
+        );
+    }
+
+    /**
+     * @throws CryptoException
+     */
+    public function replayIdentifier(): string
+    {
+        return hash('sha256', $this->encodeForSigning(), true);
     }
 
     /**
@@ -159,13 +162,16 @@ final class SignedMessage implements \JsonSerializable
     public function sign(SecretKey $key): string
     {
         self::assertKeyIsAllowed($key, $this->version);
+        $fields = $this->wireMessage ?? $this->message->toArray();
+        ActionSchema::validateWire($this->message->getAction(), $fields);
+        $this->wireMessage = $fields;
         $this->signature = $key->sign($this->encodeForSigning());
         return $this->getSignature();
     }
 
     public function getRecentMerkleRoot(): string
     {
-        return Base64UrlSafe::encodeUnpadded($this->recentMerkleRoot);
+        return $this->recentMerkleRoot;
     }
 
     /**
@@ -205,18 +211,22 @@ final class SignedMessage implements \JsonSerializable
     }
 
     /**
+     * @return array{'!pkd-context': string, action: string, message: array, 'recent-merkle-root'?: string, signature: string}
      * @throws CryptoException
      */
     public function toArray(): array
     {
-        // We used to have a ksort() here, but we already sorted the keys
-        return [
+        $data = [
             '!pkd-context' => self::PKD_CONTEXT,
             'action' => $this->message->getAction(),
-            'message' => $this->message->toArray(),
+            'message' => $this->wireMessage ?? $this->message->toArray(),
             'recent-merkle-root' => $this->getRecentMerkleRoot(),
             'signature' => $this->getSignature(),
         ];
+        if ($data['action'] === 'Checkpoint') {
+            unset($data['recent-merkle-root']);
+        }
+        return $data;
     }
 
     /**
@@ -225,6 +235,15 @@ final class SignedMessage implements \JsonSerializable
     #[Override]
     public function jsonSerialize(): array
     {
-        return $this->toArray();
+        $data = $this->toArray();
+        if (array_is_list($data['message'])) {
+            $data['message'] = (object) $data['message'];
+        }
+        return $data;
+    }
+
+    public function toString(): string
+    {
+        return CanonicalJson::encode($this->jsonSerialize());
     }
 }

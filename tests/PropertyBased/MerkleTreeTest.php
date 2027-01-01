@@ -46,12 +46,12 @@ class MerkleTreeTest extends TestCase
     }
 
     /**
-     * Property: Empty tree has null root (before encoding).
+     * Property: The empty tree hashes the empty octet string.
      */
     public function testEmptyTreeRoot(): void
     {
         $tree = new Tree();
-        $this->assertNull($tree->getRoot());
+        $this->assertSame(hash('sha256', '', true), $tree->getRoot());
         $this->assertSame(0, $tree->getSize());
     }
 

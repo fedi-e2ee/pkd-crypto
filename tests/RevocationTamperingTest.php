@@ -3,8 +3,11 @@ declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Tests;
 
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
-use FediE2EE\PKD\Crypto\Exceptions\CryptoException;
-use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
+use FediE2EE\PKD\Crypto\Exceptions\{
+    CryptoException,
+    InvalidSignatureException,
+    NotImplementedException
+};
 use FediE2EE\PKD\Crypto\Revocation;
 use FediE2EE\PKD\Crypto\SecretKey;
 use ParagonIE\ConstantTime\Base64UrlSafe;
@@ -170,9 +173,14 @@ class RevocationTamperingTest extends TestCase
      * must fail verification.
      *
      * @throws CryptoException
+     * @throws InvalidSignatureException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
      * @throws SodiumException
      */
-    #[DataProvider("signingAlgorithmProvider")]
+    #[DataProvider("pkdAllowedSigningAlgorithmProvider")]
     public function testRejectsSwappedPublicKeyBytes(SigningAlgorithm $alg): void
     {
         $sk1 = SecretKey::generate($alg);
@@ -251,7 +259,7 @@ class RevocationTamperingTest extends TestCase
         $truncatedToken = Base64UrlSafe::encodeUnpadded($truncated);
 
         $this->expectException(CryptoException::class);
-        $this->expectExceptionMessage('Token is too short');
+        $this->expectExceptionMessage('Invalid token length');
         $revocation->decode($truncatedToken);
     }
 }

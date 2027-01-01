@@ -32,6 +32,19 @@ class AttributeKeyMapTest extends TestCase
         $this->assertNotSame($blah, $baz->getBytes());
     }
 
+    public function testDecryptFieldsPreservesOptionalNullAndIgnoresExtensionData(): void
+    {
+        $keys = new AttributeKeyMap();
+        $attributes = ['actor' => 'Alice', 'aux-id' => null, 'extension' => ['nested' => true]];
+        $this->assertSame(['actor' => 'Alice'], $keys->decryptFields($attributes, '', ['actor'], ['aux-id']));
+    }
+
+    public function testDecryptFieldsRejectsNonStringRequiredField(): void
+    {
+        $this->expectException(\FediE2EE\PKD\Crypto\Exceptions\InputException::class);
+        (new AttributeKeyMap())->decryptFields(['actor' => []], '', ['actor']);
+    }
+
     public function testIsEmpty(): void
     {
         $keyMap = new AttributeKeyMap();

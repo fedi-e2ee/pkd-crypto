@@ -2,7 +2,10 @@
 declare(strict_types=1);
 namespace FediE2EE\PKD\Crypto\Protocol;
 
-use FediE2EE\PKD\Crypto\Exceptions\JsonException;
+use FediE2EE\PKD\Crypto\Exceptions\{
+    CryptoException,
+    JsonException
+};
 use FediE2EE\PKD\Crypto\UtilTrait;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use SodiumException;
@@ -22,39 +25,48 @@ class HistoricalRecord
     ) {}
 
     /**
+     * @throws CryptoException
      * @throws JsonException
+     * @throws SodiumException
      */
     public static function fromArray(array $data): self
     {
-        if (!array_key_exists('encrypted-message', $data)) {
-            throw new JsonException('Missing "encrypted-message" key');
+        foreach (['encrypted-message', 'dir-publickeyhash', 'dir-signature'] as $field) {
+            if (!array_key_exists($field, $data)) {
+                throw new JsonException("Missing \"$field\" key");
+            }
+            if (!is_string($data[$field])) {
+                throw new JsonException("Expected a string for $field");
+            }
         }
-        if (!array_key_exists('publickeyhash', $data)) {
-            throw new JsonException('Missing "publickeyhash" key');
-        }
-        if (!array_key_exists('signature', $data)) {
-            throw new JsonException('Missing "signature" key');
-        }
-
-        return new HistoricalRecord(
+        $record = new self(
             $data['encrypted-message'],
-            $data['publickeyhash'],
-            $data['signature'],
+            bin2hex(Base64UrlSafe::decodeNoPadding($data['dir-publickeyhash'])),
+            $data['dir-signature'],
         );
+        $bytes = $record->serializeForMerkle();
+        if (array_key_exists('entry', $data)) {
+            if (!is_string($data['entry'])) {
+                throw new JsonException('Expected a string for entry');
+            }
+            $entry = LogEntry::fromEncoded($data['entry']);
+            if (!hash_equals($bytes, $entry->encode())) {
+                throw new JsonException('Entry disagrees with historical record');
+            }
+        }
+        return $record;
     }
 
     /**
+     * @throws CryptoException
      * @throws SodiumException
      */
     public function serializeForMerkle(): string
     {
-        return $this->preAuthEncode([
-            // contentHash
-            hash('sha256', $this->encryptedMessage, true),
-            // signature
+        return (new LogEntry(
+            LogEntry::recordHash($this->encryptedMessage),
             Base64UrlSafe::decodeNoPadding($this->signature),
-            // publicKeyHash
-            sodium_hex2bin($this->pkHash),
-        ]);
+            sodium_hex2bin($this->pkHash)
+        ))->encode();
     }
 }

@@ -228,13 +228,9 @@ final class SecretKey
      */
     public function sign(string $message): string
     {
-        switch ($this->algo) {
-            case SigningAlgorithm::ED25519:
-                return sodium_crypto_sign_detached($message, $this->bytes);
-            case SigningAlgorithm::MLDSA44:
-                return Compat::mldsa44_sign($this->bytes, $message)->bytes();
-            default:
-                throw new CryptoException('Unknown algorithm: ' . $this->algo->value);
-        }
+        return match ($this->algo) {
+            SigningAlgorithm::ED25519 => sodium_crypto_sign_detached($message, $this->bytes),
+            SigningAlgorithm::MLDSA44 => Compat::mldsa44_sign($this->bytes, $message)->bytes(),
+        };
     }
 }

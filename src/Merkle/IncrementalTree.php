@@ -36,6 +36,7 @@ class IncrementalTree extends Tree
      * @var array<string, string>
      */
     private array $nodes = [];
+    /** @var array<string, int> */
     private array $leafIndex = [];
     private int $size = 0;
     private string $hashAlgo;
@@ -114,15 +115,6 @@ class IncrementalTree extends Tree
     public function updateRoot(): void
     {
         $this->root = $this->getRootForSubtree(0, $this->size);
-    }
-
-    #[Override]
-    public function getRoot(): ?string
-    {
-        if ($this->size === 0) {
-            return null;
-        }
-        return $this->root;
     }
 
     #[Override]
@@ -231,6 +223,9 @@ class IncrementalTree extends Tree
                     'Invalid node key format: ' . $key
                 );
             }
+            if (!is_string($hash)) {
+                throw new InputException('Expected a base64-encoded node hash');
+            }
             $decoded = Base64UrlSafe::decode($hash);
             $tree->nodes[$key] = $decoded;
             if (str_starts_with($key, '0-')) {
@@ -262,6 +257,7 @@ class IncrementalTree extends Tree
 
     /**
      * @throws CryptoException
+     * @return list<string>
      * @throws SodiumException
      */
     private function generateInclusionSubProof(int $index, int $start, int $end): array

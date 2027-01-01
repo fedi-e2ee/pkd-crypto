@@ -6,6 +6,7 @@ use ParagonIE\ConstantTime\Base64UrlSafe;
 use FediE2EE\PKD\Crypto\{
     Enums\ProtocolVersion,
     UtilTrait,
+    Exceptions\InputException,
     Exceptions\CryptoException
 };
 use SodiumException;
@@ -31,6 +32,7 @@ use function array_search,
 class Tree
 {
     use UtilTrait;
+    /** @var list<string> */
     protected array $leaves = [];
     protected ?string $root = null;
     private string $hashAlgo;
@@ -88,7 +90,7 @@ class Tree
 
     public function getRoot(): ?string
     {
-        return $this->root;
+        return $this->root ?? $this->getRootForSubtree(0, 0);
     }
 
     //= https://raw.githubusercontent.com/fedi-e2ee/public-key-directory-specification/refs/heads/main/Specification.md#merkle-root-encoding
@@ -98,18 +100,27 @@ class Tree
      */
     public function getEncodedRoot(): string
     {
-        $hashLength = match($this->hashAlgo) {
-            'sha256', 'blake2b' => 32,
-            'sha384' => 48,
-            'sha512' => 64,
-            default => strlen(hash($this->hashAlgo, '', true)),
-        };
-        // Default according to spec:
-        $v = $this->version->value;
-        if (is_null($this->root)) {
-            return 'pkd-mr-' . $v . ':' . Base64UrlSafe::encodeUnpadded(str_repeat("\0", $hashLength));
+        $root = $this->getRoot() ?? $this->getRootForSubtree(0, 0);
+        return 'pkd-mr-' . $this->version->value . ':' . Base64UrlSafe::encodeUnpadded($root);
+    }
+
+    /** Decode a wire-format leaf index or tree size. */
+    public static function decodeCoordinate(string $number): int
+    {
+        if (!preg_match('/^(?:0|[1-9][0-9]*)\z/', $number) || (string) (int) $number !== $number) {
+            throw new InputException('Invalid unsigned tree coordinate');
         }
-        return 'pkd-mr-' . $v . ':' . Base64UrlSafe::encodeUnpadded($this->root);
+        return (int) $number;
+    }
+
+    private static function validProofNode(mixed $node, int $digestLength): bool
+    {
+        return is_string($node) && strlen($node) === $digestLength;
+    }
+
+    public function getHashAlgorithm(): string
+    {
+        return $this->hashAlgo;
     }
 
     public function getSize(): int
@@ -136,6 +147,7 @@ class Tree
     }
 
     /**
+     * @return list<string>
      * @throws SodiumException
      */
     private function generateInclusionSubProof(int $index, int $start, int $end): array
@@ -161,16 +173,29 @@ class Tree
      */
     public function verifyInclusionProof(string $root, string $leaf, InclusionProof $proof): bool
     {
-        if ($proof->index >= $this->getSize()) {
+        return $this->verifyLeafHash($root, $this->hashLeaf($leaf), $this->getSize(), $proof);
+    }
+
+    /** Verify against an independently supplied size, using an already hashed leaf. */
+    public function verifyLeafHash(string $root, string $leafHash, int $size, InclusionProof $proof): bool
+    {
+        $length = strlen($this->hashLeaf(''));
+        if ($proof->index < 0 || $proof->index >= $size) {
+            return false;
+        }
+        if (strlen($root) !== $length || strlen($leafHash) !== $length) {
             return false;
         }
 
         $fn = $proof->index;
-        $sn = $this->getSize() - 1;
-        $r = $this->hashLeaf($leaf);
+        $sn = $size - 1;
+        $r = $leafHash;
 
         foreach ($proof->proof as $p) {
             if ($sn === 0) {
+                return false;
+            }
+            if (!self::validProofNode($p, $length)) {
                 return false;
             }
             if (($fn & 1) === 1 || $fn === $sn) {
@@ -208,6 +233,7 @@ class Tree
     }
 
     /**
+     * @return list<string>
      * @throws SodiumException
      */
     protected function generateConsistencySubProof(int $m, int $start, int $end, bool $isRoot): array
@@ -263,17 +289,35 @@ class Tree
         string $newRoot,
         ConsistencyProof $proof
     ): bool {
-        if ($oldSize > $newSize || $oldSize < 0) {
+        if ($oldSize < 0 || $oldSize > $newSize) {
             return false;
         }
-        if ($oldSize === $newSize) {
-            return empty($proof->proof) && hash_equals((string) $oldRoot, $newRoot);
-        }
-        if ($oldSize === 0) {
-            return empty($proof->proof);
+        if (!array_is_list($proof->proof)) {
+            return false;
         }
         if ($oldRoot === null) {
             return false;
+        }
+
+        $empty = $this->getRootForSubtree(0, 0);
+        $length = strlen($empty);
+        if (strlen($newRoot) !== $length || strlen($oldRoot) !== $length) {
+            return false;
+        }
+        if ($oldSize === 0 && !hash_equals($empty, $oldRoot)) {
+            return false;
+        }
+        foreach ($proof->proof as $node) {
+            if (!self::validProofNode($node, $length)) {
+                return false;
+            }
+        }
+
+        if ($oldSize === $newSize) {
+            return empty($proof->proof) && hash_equals($oldRoot, $newRoot);
+        }
+        if ($oldSize === 0) {
+            return empty($proof->proof);
         }
         if (empty($proof->proof)) {
             return false;
@@ -359,10 +403,10 @@ class Tree
             return 0;
         }
         $k = 1;
-        while ($k < $n) {
+        while ($k <= intdiv($n - 1, 2)) {
             $k <<= 1;
         }
-        return $k >> 1;
+        return $k;
     }
 
     /**

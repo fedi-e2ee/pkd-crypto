@@ -12,7 +12,6 @@ use FediE2EE\PKD\Crypto\Protocol\{
     ProtocolMessageInterface,
 };
 use FediE2EE\PKD\Crypto\PublicKey;
-use JsonSerializable;
 use Override;
 use function is_null;
 
@@ -107,7 +106,7 @@ class Checkpoint implements ProtocolMessageInterface
     public function toArray(): array
     {
         $data = [
-            'time' => $this->time->format(DateTimeInterface::ATOM),
+            'time' => $this->time->format('U'),
             'from-directory' => $this->fromDirectory,
             'from-root' => $this->fromRoot,
             'from-public-key' => $this->fromPublicKey->toString(),

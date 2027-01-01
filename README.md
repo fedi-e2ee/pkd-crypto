@@ -13,7 +13,7 @@
 
 This library implements the [cryptography protocols used by the Public Key Directory specification](https://github.com/fedi-e2ee/public-key-directory-specification/blob/main/Specification.md#cryptography-protocols).
 
-**Requires PHP 8.2 or newer.**
+**Requires PHP 8.3 or newer.**
 
 ## Installation
 

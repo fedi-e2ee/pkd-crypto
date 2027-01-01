@@ -8,21 +8,34 @@ use FediE2EE\PKD\Crypto\Exceptions\{
     CryptoException,
     InputException,
     JsonException,
-    NetworkException
+    NetworkException,
+    NotImplementedException
 };
 use FediE2EE\PKD\Crypto\{
     Enums\ProtocolVersion,
     SymmetricKey,
-    UtilTrait};
+    UtilTrait
+};
 use GuzzleHttp\Exception\GuzzleException;
+use JsonException as BaseJsonException;
 use ParagonIE\ConstantTime\Base64UrlSafe;
-use function in_array, is_array, is_null, is_string, json_decode, json_encode, json_last_error, json_last_error_msg;
+use ParagonIE\PQCrypto\Exception\{
+    MLDSAInternalException,
+    PQCryptoCompatException
+};
+use Random\RandomException;
+use SodiumException;
+use function array_key_exists, in_array, is_null, is_string;
 
 class Bundle
 {
     use UtilTrait;
     private readonly ProtocolVersion $version;
+    private bool $keysOmitted = false;
 
+    /**
+     * @throws BundleException
+     */
     public function __construct(
         private readonly string          $action,
         private readonly array           $message,
@@ -34,6 +47,9 @@ class Bundle
         private readonly ?string         $revocationToken = null,
         ?ProtocolVersion $version = null,
     ) {
+        if ($pkdContext !== SignedMessage::PKD_CONTEXT) {
+            throw new BundleException('Invalid protocol context');
+        }
         if (is_null($version)) {
             $version = ProtocolVersion::default();
         }
@@ -41,6 +57,7 @@ class Bundle
     }
 
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws InputException
@@ -53,98 +70,108 @@ class Bundle
         if (empty($json)) {
             throw new BundleException('Empty JSON string');
         }
-        $data = json_decode($json, true);
-        if (!is_array($data)) {
-            throw new BundleException('Invalid JSON string: ' . json_last_error_msg());
+        $wire = CanonicalJson::object($json);
+        $data = (array) $wire;
+        $action = $data['action'] ?? null;
+        if (!is_string($action)) {
+            throw new InputException('Expected a string action');
         }
-        self::assertAllArrayKeysExist($data, 'action');
 
-        if ($data['action'] === 'RevokeKeyThirdParty') {
-            self::assertAllArrayKeysExist($data, 'revocation-token');
+        if ($action === 'RevokeKeyThirdParty') {
+            if (array_key_exists('symmetric-keys', $data) || ($symmetricKeys !== null && !$symmetricKeys->isEmpty())) {
+                throw new InputException('RevokeKeyThirdParty cannot include symmetric keys');
+            }
             return new self(
-                action: $data['action'],
+                action: $action,
                 message: [],
                 recentMerkleRoot: '',
                 signature: '',
                 symmetricKeys: new AttributeKeyMap(),
-                revocationToken: $data['revocation-token'],
+                revocationToken: self::stringField($data, 'revocation-token'),
                 version: $version,
             );
         }
 
-        if (is_null($symmetricKeys)) {
-            self::assertAllArrayKeysExist(
-                $data,
-                'symmetric-keys',
-                'message',
-                'recent-merkle-root',
-                // We do not always have a "signature" field, so it is omitted here.
-            );
-            if (!is_array($data['symmetric-keys'])) {
-                throw new BundleException('symmetric-keys must be an array');
+        self::assertAllArrayKeysExist($data, '!pkd-context', 'message', 'signature');
+        if ($data['!pkd-context'] !== SignedMessage::PKD_CONTEXT) {
+            throw new BundleException('Invalid protocol context');
+        }
+        if (!$data['message'] instanceof \stdClass) {
+            throw new BundleException('Expected a JSON object in the message field');
+        }
+        $root = '';
+        if ($action !== 'Checkpoint' || isset($data['recent-merkle-root'])) {
+            $root = self::stringField($data, 'recent-merkle-root');
+        }
+        $message = (array) $data['message'];
+        if (array_key_exists('symmetric-keys', $data)) {
+            $keys = $data['symmetric-keys'];
+            if (!$keys instanceof \stdClass) {
+                throw new BundleException('symmetric-keys must be an object');
             }
-            $symmetricKeys = new AttributeKeyMap();
-            foreach ($data['symmetric-keys'] as $attribute => $key) {
+            $embeddedKeys = new AttributeKeyMap();
+            foreach ((array) $keys as $attribute => $key) {
                 if (!is_string($key)) {
                     throw new BundleException('Each symmetric-key must be a string');
                 }
-                $symmetricKeys->addKey(
-                    $attribute,
-                    new SymmetricKey(
-                        Base64UrlSafe::decodeNoPadding($key)
-                    )
-                );
+                $embeddedKeys->addKey((string) $attribute, new SymmetricKey(Base64UrlSafe::decodeNoPadding($key)));
             }
-        } else {
-            self::assertAllArrayKeysExist(
-                $data,
-                'message',
-                'recent-merkle-root',
-                // We do not always have a "signature" field. Omission is deliberate.
-            );
+            if ($symmetricKeys !== null && ActionSchema::supports($action)) {
+                ActionSchema::validateKeys($action, $message, $embeddedKeys);
+            }
+            $symmetricKeys ??= $embeddedKeys;
         }
 
         // BurnDown has otp at the top level (not in the message map).
         $otp = null;
-        if ($data['action'] === 'BurnDown') {
-            $otp = $data['otp'] ?? null;
+        if ($action === 'BurnDown' && isset($data['otp'])) {
+            $otp = self::stringField($data, 'otp');
         }
 
-        return new self(
-            $data['action'],
-            $data['message'],
-            $data['recent-merkle-root'],
-            Base64UrlSafe::decodeNoPadding($data['signature']),
-            $symmetricKeys,
+        $bundle = new self(
+            $action,
+            $message,
+            $root,
+            Base64UrlSafe::decodeNoPadding(self::stringField($data, 'signature')),
+            $symmetricKeys ?? new AttributeKeyMap(),
             otp: $otp,
             version: $version,
         );
+        $bundle->keysOmitted = $symmetricKeys === null;
+        if (ActionSchema::supports($action)) {
+            $bundle->validateAttributes();
+        }
+        return $bundle;
     }
 
     /**
-     * @throws JsonException
+     * @internal
+     *
+     * @throws CryptoException
+     * @throws InputException
+     */
+    public function validateAttributes(): void
+    {
+        // Committed records omit the map. An explicit map must always be complete.
+        if (!$this->keysOmitted || !$this->symmetricKeys->isEmpty()) {
+            ActionSchema::validateKeys($this->action, $this->message, $this->symmetricKeys);
+        }
+        ActionSchema::validateWire($this->action, $this->message);
+    }
+
+    /**
+     * @throws BundleException
+     * @throws BaseJsonException
      */
     public function toJson(): string
     {
-        $flags = JSON_PRESERVE_ZERO_FRACTION
-            | JSON_UNESCAPED_SLASHES
-            | JSON_UNESCAPED_UNICODE;
-
         // RevokeKeyThirdParty has a minimal structure.
         if ($this->action === 'RevokeKeyThirdParty') {
             $data = [
                 'action' => $this->action,
                 'revocation-token' => $this->revocationToken,
             ];
-            ksort($data);
-            $encoded = json_encode($data, $flags);
-            if (!is_string($encoded)) {
-                throw new JsonException(
-                    json_last_error_msg(),
-                    json_last_error()
-                );
-            }
-            return $encoded;
+            return CanonicalJson::encode($data);
         }
 
         $symmetricKeys = [];
@@ -160,25 +187,23 @@ class Bundle
         $data = [
             '!pkd-context' => $this->pkdContext,
             'action' => $this->action,
-            'message' => $this->message,
+            'message' => (object) $this->message,
             'recent-merkle-root' => $this->recentMerkleRoot,
             'signature' =>
                 Base64UrlSafe::encodeUnpadded($this->signature),
-            'symmetric-keys' => $symmetricKeys,
+            'symmetric-keys' => (object) $symmetricKeys,
         ];
+        if ($this->action === 'Checkpoint') {
+            unset($data['recent-merkle-root']);
+        }
+        if ($this->keysOmitted && !$symmetricKeys) {
+            unset($data['symmetric-keys']);
+        }
         if ($this->otp !== null) {
             $data['otp'] = $this->otp;
         }
 
-        ksort($data);
-        $encoded = json_encode($data, $flags);
-        if (!is_string($encoded)) {
-            throw new JsonException(
-                json_last_error_msg(),
-                json_last_error()
-            );
-        }
-        return $encoded;
+        return CanonicalJson::encode($data);
     }
 
     public function getAction(): string
@@ -217,31 +242,38 @@ class Bundle
     }
 
     /**
+     * @return SignedMessage
+     * @throws CryptoException
+     * @throws MLDSAInternalException
+     * @throws NotImplementedException
+     * @throws PQCryptoCompatException
+     * @throws RandomException
+     * @throws SodiumException
+     */
+    public function toSignedMessage(): SignedMessage
+    {
+        return SignedMessage::fromBundle($this, $this->version);
+    }
+
+    /**
      * @throws CryptoException
      * @throws GuzzleException
      * @throws InputException
      * @throws JsonException
      * @throws NetworkException
      */
-    public function toSignedMessage(): SignedMessage
+    public function innerMessage(): ProtocolMessageInterface
     {
         $parser = new Parser();
         if (in_array($this->getAction(), Parser::PLAINTEXT_ACTIONS, true)) {
-            $message = $parser->getUnencryptedMessage($this);
-        } else {
-            $message = $parser->getEncryptedMessage($this);
+            return $parser->getUnencryptedMessage($this);
         }
-
-        return new SignedMessage(
-            $message,
-            $this->getRecentMerkleRoot(),
-            $this->signature,
-            $this->version
-        );
+        return $parser->getEncryptedMessage($this);
     }
 
     /**
-     * @throws JsonException
+     * @throws BaseJsonException
+     * @throws BundleException
      */
     public function toString(): string
     {
@@ -249,7 +281,8 @@ class Bundle
     }
 
     /**
-     * @throws JsonException
+     * @throws BaseJsonException
+     * @throws BundleException
      */
     public function __toString(): string
     {

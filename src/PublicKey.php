@@ -18,14 +18,16 @@ use ParagonIE\PQCrypto\{
     Exception\MLDSAInternalException
 };
 use FediE2EE\PKD\Crypto\Enums\SigningAlgorithm;
+use InvalidArgumentException;
+use RangeException;
 use SensitiveParameter;
 use SodiumException;
 use function chunk_split,
+    count,
     explode,
     hash_equals,
     is_string,
     sodium_crypto_sign_verify_detached,
-    str_contains,
     str_replace,
     strlen,
     substr;
@@ -193,14 +195,17 @@ final class PublicKey
      */
     public static function fromString(string $pk): self
     {
-        if (!str_contains($pk, ':')) {
+        $parts = explode(':', $pk, 2);
+        if (count($parts) !== 2) {
             throw new CryptoException('Invalid public key: algorithm prefix required');
         }
-        [$algo, $bytes] = explode(':', $pk);
-        return new self(
-            Base64UrlSafe::decodeNoPadding($bytes),
-            SigningAlgorithm::fromString($algo)
-        );
+        [$algo, $encoded] = $parts;
+        try {
+            $bytes = Base64UrlSafe::decodeNoPadding($encoded);
+        } catch (InvalidArgumentException|RangeException $e) {
+            throw new CryptoException('Invalid public key encoding', 0, $e);
+        }
+        return new self($bytes, SigningAlgorithm::fromString($algo));
     }
 
     public function __toString(): string

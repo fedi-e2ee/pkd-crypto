@@ -60,6 +60,29 @@ class PublicKeyTest extends TestCase
 
     /**
      * @throws CryptoException
+     */
+    public static function invalidKeyEncodings(): iterable
+    {
+        foreach (SigningAlgorithm::cases() as $algorithm) {
+            $key = new PublicKey(str_repeat("\0", $algorithm->publicKeyLength()), $algorithm);
+            $encoded = $key->toString();
+            foreach ([':', ':unexpected', '::', 'extra', '=', ' ', "\n", "\0"] as $suffix) {
+                yield [$encoded . $suffix];
+            }
+            yield [' ' . $encoded];
+            yield [substr($encoded, 0, -1) . 'B']; // Nonzero unused bits.
+        }
+    }
+
+    #[DataProvider('invalidKeyEncodings')]
+    public function testFromStringRequiresCanonicalPayload(string $encoded): void
+    {
+        $this->expectException(CryptoException::class);
+        PublicKey::fromString($encoded);
+    }
+
+    /**
+     * @throws CryptoException
      * @throws SodiumException
      */
     public function testEncodePemEd25519KnownAnswer(): void

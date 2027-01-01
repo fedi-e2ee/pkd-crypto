@@ -67,18 +67,24 @@ class UtilTraitTest extends TestCase
         $this->assertFalse(self::allArrayKeysExist([], 'a'));
     }
 
+    /**
+     * @throws InputException
+     */
     public function testAssertAllArrayKeysExistSuccess(): void
     {
         $target = ['a' => 1, 'b' => 2];
-        self::assertAllArrayKeysExist($target, 'a', 'b');
+        $this->assertAllArrayKeysExist($target, 'a', 'b');
         $this->assertTrue(true); // If we get here, no exception was thrown
     }
 
+    /**
+     * @throws InputException
+     */
     public function testAssertAllArrayKeysExistFailure(): void
     {
         $target = ['a' => 1, 'b' => 2];
         $this->expectException(InputException::class);
-        self::assertAllArrayKeysExist($target, 'a', 'c');
+        $this->assertAllArrayKeysExist($target, 'a', 'c');
     }
 
     public function testAllArrayKeysExistPartialMissing(): void
@@ -200,7 +206,7 @@ class UtilTraitTest extends TestCase
         $ed = SecretKey::generate(SigningAlgorithm::ED25519);
         $this->expectException(CryptoException::class);
         $this->expectExceptionMessage('ed25519 is not permitted');
-        self::assertKeyIsAllowed($ed, ProtocolVersion::V1);
+        $this->assertKeyIsAllowed($ed, ProtocolVersion::V1);
     }
 
     /**
@@ -216,7 +222,7 @@ class UtilTraitTest extends TestCase
         $this->expectException(CryptoException::class);
         $this->expectExceptionMessage('ed25519 is not permitted');
         // Passing null must fall through to ProtocolVersion::default() (V1).
-        self::assertKeyIsAllowed($ed, null);
+        $this->assertKeyIsAllowed($ed, null);
     }
 
     /**
@@ -231,7 +237,7 @@ class UtilTraitTest extends TestCase
     {
         $this->expectNotToPerformAssertions();
         $mldsa = SecretKey::generate(SigningAlgorithm::MLDSA44);
-        self::assertKeyIsAllowed($mldsa, ProtocolVersion::V1);
-        self::assertKeyIsAllowed($mldsa->getPublicKey(), ProtocolVersion::V1);
+        $this->assertKeyIsAllowed($mldsa, ProtocolVersion::V1);
+        $this->assertKeyIsAllowed($mldsa->getPublicKey(), ProtocolVersion::V1);
     }
 }

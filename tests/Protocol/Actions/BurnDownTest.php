@@ -100,11 +100,11 @@ class BurnDownTest extends TestCase
         $array = $burnDown->toArray();
 
         // Verify the time was converted correctly
-        $this->assertSame('2024-08-15T10:30:00+00:00', $array['time']);
+        $this->assertSame('1723717800', $array['time']);
 
         // Verify modifying original DateTime doesn't affect BurnDown (proves immutability)
         $specificTime->modify('+1 day');
         $arrayAfter = $burnDown->toArray();
-        $this->assertSame('2024-08-15T10:30:00+00:00', $arrayAfter['time']);
+        $this->assertSame('1723717800', $arrayAfter['time']);
     }
 }

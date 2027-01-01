@@ -15,8 +15,8 @@ use FediE2EE\PKD\Crypto\{
 };
 use GuzzleHttp\Psr7\{
     Request,
-    Response
-};
+    Response,
+    Utils};
 use PHPUnit\Framework\Attributes\{
     CoversClass,
     DataProvider
@@ -27,6 +27,7 @@ use ParagonIE\PQCrypto\Exception\PQCryptoCompatException;
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
 use SodiumException;
+use Throwable;
 
 #[CoversClass(HttpSignature::class)]
 class HttpSignatureTest extends TestCase
@@ -395,7 +396,7 @@ class HttpSignatureTest extends TestCase
         $pk = $sk->getPublicKey();
 
         // Label with characters that need escaping in regex
-        $httpSignature = new HttpSignature('sig.test+1');
+        $httpSignature = new HttpSignature('sig.test-1');
         $request = new Request('GET', '/test', ['Host' => 'example.org']);
         $signedRequest = $httpSignature->sign($sk, $request, ['@method', 'host'], 'key-id');
 
@@ -1254,15 +1255,13 @@ class HttpSignatureTest extends TestCase
 
         $httpSignature = new HttpSignature();
 
-        // Request has Host and X-Present but NOT X-Missing
         $request = new Request(
             'POST',
             '/test',
-            ['Host' => 'example.com', 'X-Present' => 'value'],
+            ['Host' => 'example.com', 'X-Present' => 'value', 'X-Missing' => 'remove me'],
             'body'
         );
 
-        // Sign specifying x-missing (which doesn't exist in request)
         $signed = $httpSignature->sign(
             $sk,
             $request,
@@ -1272,7 +1271,7 @@ class HttpSignatureTest extends TestCase
 
         // Verification must fail: x-missing is in covered components
         // but absent from the message
-        $this->assertFalse($httpSignature->verify($pk, $signed));
+        $this->assertFalse($httpSignature->verify($pk, $signed->withoutHeader('x-missing')));
     }
 
     /**
@@ -1298,10 +1297,9 @@ class HttpSignatureTest extends TestCase
             'body'
         );
 
-        // Sign with x-absent listed in covered components
         $signed = $httpSignature->sign(
             $sk,
-            $request,
+            $request->withHeader('x-absent', 'remove me'),
             ['host', 'x-absent'],
             'key'
         );
@@ -1310,7 +1308,7 @@ class HttpSignatureTest extends TestCase
         $this->expectExceptionMessage(
             'Covered component header missing: x-absent'
         );
-        $httpSignature->verifyThrow($pk, $signed);
+        $httpSignature->verifyThrow($pk, $signed->withoutHeader('x-absent'));
     }
 
     /**
@@ -1580,6 +1578,32 @@ class HttpSignatureTest extends TestCase
      * @throws RandomException
      * @throws SodiumException
      */
+    public function testBodyCoveragePerLabel(): void
+    {
+        $ed = SecretKey::generate(SigningAlgorithm::ED25519);
+        $pq = SecretKey::generate(SigningAlgorithm::MLDSA44);
+        $a = new HttpSignature('ed');
+        $b = new HttpSignature('pq');
+        $body = "{ \"a\": 2 }\n";
+        $response = new Response(
+            200,
+            [
+                'Content-Digest' => 'sha-256=:' . base64_encode(hash('sha256', $body, true)) . ':'
+            ],
+            $body
+        );
+        $signed = $a->sign($ed, $response, ['@status'], 'key,1');
+        $signed = $b->sign($pq, $signed, ['content-digest', '@status']);
+        $this->assertTrue($a->verify($ed->getPublicKey(), $signed));
+        $this->assertFalse($a->verifyBody($ed->getPublicKey(), $signed));
+        $this->assertTrue($b->verifyBody($pq->getPublicKey(), $signed, ['@status']));
+        $changed = $signed->withBody(Utils::streamFor('{"a":2}'));
+        $this->assertFalse($b->verifyBody($pq->getPublicKey(), $changed, ['@status']));
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testKnownAnswerSignatureWithAllHeaders(): void
     {
         // Deterministic key from fixed seed (32 bytes of 0x42)
@@ -1599,7 +1623,7 @@ class HttpSignatureTest extends TestCase
 
         // Manually compute expected signature base
         $expectedSignatureBase = implode("\n", [
-            '"@method": post',
+            '"@method": POST',
             '"@path": /inbox',
             '"host": example.com',
             '"@signature-params": ("@method" "@path" "host");alg="ed25519";keyid="key1";created=1700000000'
@@ -1689,7 +1713,7 @@ B64;
         $signed = $httpSignature->sign($sk, $request, ['@method', '@path'], 'test-key', $created);
 
         $expectedSignatureBase = implode("\n", [
-            '"@method": get',
+            '"@method": GET',
             '"@path": /api/v1/resource',
             '"@signature-params": ("@method" "@path");alg="ed25519";keyid="test-key";created=1700000001'
         ]);
@@ -1793,7 +1817,7 @@ B64;
         $created = time();
         $signatureInput = 'sig1=("@method" "host");alg="mldsa44";keyid="key";created=' . $created;
         $signatureBase = implode("\n", [
-            '"@method": post',
+            '"@method": POST',
             '"host": example.com',
             '"@signature-params": ("@method" "host");alg="mldsa44";keyid="key";created=' . $created,
         ]);
@@ -1993,13 +2017,74 @@ B64;
         );
         $signed = $httpSignature->sign(
             $sk,
-            $response,
+            $response->withHeader('x-absent', 'remove me'),
             ['@status', 'x-absent'],
             'key'
         );
 
         $this->expectException(HttpSignatureException::class);
         $this->expectExceptionMessage('Covered component header missing: x-absent');
-        $httpSignature->verifyThrow($pk, $signed);
+        $httpSignature->verifyThrow($pk, $signed->withoutHeader('x-absent'));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testDerivedComponentSignatureBases(): void
+    {
+        $sk = self::skFromSeed('derived components', SigningAlgorithm::ED25519);
+        $pk = $sk->getPublicKey();
+        $http = new HttpSignature();
+        $created = time();
+        $cases = [
+            [new Request('GET', 'https://EXAMPLE.com:443'), ['@method' => 'GET', '@authority' => 'example.com']],
+            [
+                new Request('POST', 'https://Example.org:8443/Inbox%2F?test'),
+                ['@method' => 'POST', '@authority' => 'example.org:8443', '@path' => '/Inbox%2F']
+            ],
+            [new Response(204), ['@status' => '204']],
+        ];
+        foreach ($cases as [$message, $values]) {
+            $components = array_keys($values);
+            $signed = $http->sign($sk, $message, $components, 'key', $created);
+            $this->assertTrue($http->verify($pk, $signed, $components));
+            $base = '';
+            foreach ($values as $name => $value) {
+                $base .= '"' . $name . '": ' . $value . "\n";
+            }
+            $base .= '"@signature-params": ("' . implode('" "', $components) . '");alg="ed25519";keyid="key";created='
+                . $created;
+            $signature = Base64::decode(substr($signed->getHeaderLine('Signature'), 6, -1));
+            $this->assertTrue(sodium_crypto_sign_verify_detached($signature, $base, $pk->getBytes()));
+            if ($signed instanceof Request) {
+                $other = $signed->withUri($signed->getUri()->withHost('other.example'), true);
+                $this->assertFalse($http->verify($pk, $other));
+            }
+        }
+    }
+
+    public static function unresolvedComponents(): iterable
+    {
+        $request = new Request('GET', 'https://example.com/');
+        yield [$request, '@status'];
+        yield [$request, '@unknown'];
+        yield [$request, 'missing'];
+        yield [$request->withHeader('Signature-Input', 'other=("@method")'), 'signature-input'];
+        yield [$request->withHeader('Signature', 'other=:AA==:'), 'signature'];
+        yield [new Request('GET', '/relative'), '@authority'];
+        yield [new Response(), '@method'];
+        yield [new Response(), '@path'];
+        yield [new Response(), '@authority'];
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('unresolvedComponents')]
+    public function testSignRejectsUnresolvedComponent(Request|Response $message, string $component): void
+    {
+        $sk = self::skFromSeed('unresolved components', SigningAlgorithm::ED25519);
+        $this->expectException(HttpSignatureException::class);
+        (new HttpSignature())->sign($sk, $message, [$component]);
     }
 }

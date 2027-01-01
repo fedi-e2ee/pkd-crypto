@@ -12,17 +12,15 @@ class HistoricalRecordTest extends TestCase
 {
     public function testHappyPath(): void
     {
+        $record = '{"action":"RevokeKeyThirdParty","revocation-token":"example"}';
+        $signature = str_repeat("\1", 2420);
+        $hash = hash('sha256', 'test key', true);
         $hr = HistoricalRecord::fromArray([
-            'encrypted-message' => 'dholes are majestic',
-            'publickeyhash' => hash('sha256', 'uwu'),
-            'signature' => hash('sha512', 'OwO'),
+            'encrypted-message' => $record,
+            'dir-publickeyhash' => \ParagonIE\ConstantTime\Base64UrlSafe::encodeUnpadded($hash),
+            'dir-signature' => \ParagonIE\ConstantTime\Base64UrlSafe::encodeUnpadded($signature),
         ]);
-        $this->assertInstanceOf(HistoricalRecord::class, $hr);
-
-        $this->assertSame(
-            '30e8a27cf6bfa14c7c83bed629646882822655e1aadfb2edb251eaaf9c9d1754',
-            hash('sha256', $hr->serializeForMerkle())
-        );
+        $this->assertSame(hash('sha256', $record, true) . $signature . $hash, $hr->serializeForMerkle());
     }
 
     public function testMissingMessage(): void
@@ -30,28 +28,28 @@ class HistoricalRecordTest extends TestCase
         $this->expectExceptionMessage('Missing "encrypted-message" key');
         $this->expectException(JsonException::class);
         HistoricalRecord::fromArray([
-            'publickeyhash' => hash('sha256', 'uwu'),
-            'signature' => hash('sha512', 'OwO'),
+            'dir-publickeyhash' => hash('sha256', 'uwu'),
+            'dir-signature' => hash('sha512', 'OwO'),
         ]);
     }
 
     public function testMissingPKHash(): void
     {
-        $this->expectExceptionMessage('Missing "publickeyhash" key');
+        $this->expectExceptionMessage('Missing "dir-publickeyhash" key');
         $this->expectException(JsonException::class);
         HistoricalRecord::fromArray([
             'encrypted-message' => 'dholes are majestic',
-            'signature' => hash('sha512', 'OwO'),
+            'dir-signature' => hash('sha512', 'OwO'),
         ]);
     }
 
     public function testMissingSignature(): void
     {
-        $this->expectExceptionMessage('Missing "signature" key');
+        $this->expectExceptionMessage('Missing "dir-signature" key');
         $this->expectException(JsonException::class);
         HistoricalRecord::fromArray([
             'encrypted-message' => 'dholes are majestic',
-            'publickeyhash' => hash('sha256', 'uwu'),
+            'dir-publickeyhash' => hash('sha256', 'uwu'),
         ]);
     }
 }

@@ -27,6 +27,7 @@ use FediE2EE\PKD\Crypto\{
     SecretKey,
     SymmetricKey
 };
+use JsonException as BaseJsonException;
 use Mdanter\Ecc\Exception\InsecureCurveException;
 use ParagonIE\HPKE\{
     Factory,
@@ -46,21 +47,26 @@ use SodiumException;
 class HandlerTest extends TestCase
 {
     /**
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws GuzzleException
+     * @throws InputException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws ParserException
-     * @throws SodiumException
      * @throws RandomException
+     * @throws SodiumException
      */
     public function testHandler(): void
     {
         $secretKey = SecretKey::generate();
         $publicKey = $secretKey->getPublicKey();
         $keyMap = new AttributeKeyMap();
-        $keyMap->addKey('foo', new SymmetricKey(random_bytes(32)));
+        $keyMap->addRandomKey('actor')->addRandomKey('public-key');
         $root = (new Tree())->getEncodedRoot();
 
         $addKey = new AddKey(
@@ -106,7 +112,7 @@ class HandlerTest extends TestCase
         $publicKey = $secretKey->getPublicKey();
         $root = (new Tree())->getEncodedRoot();
         $keyMap = new AttributeKeyMap();
-        $keyMap->addKey('foo', new SymmetricKey(random_bytes(32)));
+        $keyMap->addRandomKey('actor')->addRandomKey('public-key');
 
         $addKey = new AddKey(
             'fedie2ee@mastodon.social',
@@ -129,12 +135,17 @@ class HandlerTest extends TestCase
     }
 
     /**
+     * @return void
+     * @throws BaseJsonException
      * @throws BundleException
      * @throws CryptoException
      * @throws GuzzleException
      * @throws InputException
      * @throws JsonException
+     * @throws MLDSAInternalException
+     * @throws NetworkException
      * @throws NotImplementedException
+     * @throws PQCryptoCompatException
      * @throws RandomException
      * @throws SodiumException
      */
@@ -143,7 +154,7 @@ class HandlerTest extends TestCase
         $secretKey = SecretKey::generate();
         $publicKey = $secretKey->getPublicKey();
         $keyMap = new AttributeKeyMap();
-        $keyMap->addKey('foo', new SymmetricKey(random_bytes(32)));
+        $keyMap->addRandomKey('actor')->addRandomKey('public-key');
         $root = (new Tree())->getEncodedRoot();
 
         $addKey = new AddKey(
@@ -153,7 +164,7 @@ class HandlerTest extends TestCase
         $encryptedAddKey = $addKey->encrypt($keyMap, $root);
 
         $bundler = new Handler();
-        $message = $bundler->handle($encryptedAddKey, $secretKey, $keyMap, str_repeat("\x00", 32));
+        $message = $bundler->handle($encryptedAddKey, $secretKey, $keyMap, $root);
         $json = $message->toJson();
         $this->assertIsString($json);
         $newMessage = Bundle::fromJson($json);
@@ -273,17 +284,10 @@ class HandlerTest extends TestCase
         $this->assertArrayHasKey('actor', $message);
         $this->assertArrayHasKey('operator', $message);
         $this->assertArrayHasKey('time', $message);
-        // actor and operator are attribute-encrypted
-        $this->assertSame(
-            'https://example.com/users/foo',
-            $message['actor'],
-            'BurnDown must NOT be encrypted'
-        );
-        $this->assertSame(
-            'https://pkd.example.org',
-            $message['operator'],
-            'BurnDown must NOT be encrypted'
-        );
+        $opened = $bundle->toSignedMessage()->decrypt($keyMap);
+        $this->assertSame($burnDown->toArray(), $opened->toArray());
+        $this->assertNotSame($burnDown->getActor(), $message['actor']);
+        $this->assertNotSame($burnDown->getOperator(), $message['operator']);
         $this->assertSame($dummyOtp, $bundle->getOtp());
     }
 

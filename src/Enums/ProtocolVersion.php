@@ -5,6 +5,8 @@ namespace FediE2EE\PKD\Crypto\Enums;
 use FediE2EE\PKD\Crypto\AttributeEncryption\AttributeVersionInterface;
 use FediE2EE\PKD\Crypto\AttributeEncryption\Version1;
 use FediE2EE\PKD\Crypto\Exceptions\NotImplementedException;
+use FediE2EE\PKD\Crypto\Exceptions\InputException;
+use ParagonIE\ConstantTime\Base64UrlSafe;
 
 enum ProtocolVersion: string
 {
@@ -58,6 +60,62 @@ enum ProtocolVersion: string
         };
     }
 
+    /**
+     * @throws InputException
+     * @throws NotImplementedException
+     * @api
+     */
+    public function decodeMerkleRoot(string $encoded): string
+    {
+        $prefix = 'pkd-mr-' . $this->value . ':';
+        if (!str_starts_with($encoded, $prefix)) {
+            throw new InputException('Unexpected Merkle root prefix');
+        }
+        return $this->decodeMerkleDigest(substr($encoded, strlen($prefix)));
+    }
+
+    /**
+     * @throws InputException
+     * @throws NotImplementedException
+     * @return list<string>
+     * @api
+     */
+    public function decodeMerklePath(array $encoded): array
+    {
+        if (!array_is_list($encoded)) {
+            throw new InputException('Expected a list of proof nodes');
+        }
+        $path = [];
+        foreach ($encoded as $node) {
+            if (!is_string($node)) {
+                throw new InputException('Expected a string proof node');
+            }
+            $path[] = $this->decodeMerkleDigest($node);
+        }
+        return $path;
+    }
+
+    /**
+     * @throws InputException
+     * @throws NotImplementedException
+     */
+    private function decodeMerkleDigest(string $encoded): string
+    {
+        $hash = $this->getDefaultMerkleTreeHash();
+        $bytes = Base64UrlSafe::decodeNoPadding($encoded);
+        $digestLength = strlen(hash($hash, '', true));
+        if (strlen($bytes) !== $digestLength) {
+            throw new InputException('Invalid Merkle digest length for ' . $this->value);
+        }
+        if (Base64UrlSafe::encodeUnpadded($bytes) !== $encoded) {
+            throw new InputException('Noncanonical Merkle digest encoding');
+        }
+        return $bytes;
+    }
+
+    /**
+     * @throws NotImplementedException
+     */
     public function getDefaultMerkleTreeHash(): string
     {
         return match ($this) {
